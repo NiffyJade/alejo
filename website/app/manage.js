@@ -42,6 +42,29 @@
 
   // runs an action on a button: disables it meanwhile and shows the error (if any) in the dialog
   const busy = (btn, on) => { btn.disabled = on; btn.setAttribute('aria-busy', String(on)); };
+  // an early arrival: checking in makes the stay start today (sql/034), with the extra nights at the price the booking was sold at
+  const nightsTo = (from, to) => Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86400000);
+  const earlyAsk = (b) => {
+    const extra = nightsTo(today(), b.in), rate = b.nights ? Math.round(b.total / b.nights) : 0;
+    return `${b.guest} is booked from ${FD.fmtDay(b.in)}. Check them in today?\n\nThe stay will start today: ${extra} more night${extra === 1 ? '' : 's'}` +
+      (rate ? ` at ${FD.naira(rate)} (${FD.naira(rate * extra)} more)` : '') + '.';
+  };
+  // an early departure: checking out makes the stay end today (sql/035), so the nights not used are not charged; payments stay as they are
+  const checkoutAsk = (b) => {
+    const rate = b.nights ? Math.round(b.total / b.nights) : 0, paid = b.paid || 0;
+    const used = Math.max(1, nightsTo(b.in, today())), fewer = b.out > today() ? Math.max(0, b.nights - used) : 0;
+    const total = fewer ? rate * used : b.total, owed = Math.max(0, total - paid), over = Math.max(0, paid - total);
+    if (!fewer) return owed > 0 ? `${b.guest} still owes ${FD.naira(owed)}. Check them out anyway?` : null;
+    return `${b.guest} is booked until ${FD.fmtDay(b.out)}. Check them out today?\n\nThe stay will end today: ${fewer} night${fewer === 1 ? '' : 's'} fewer, ` +
+      `so the stay comes to ${FD.naira(total)}.` + (owed > 0 ? ` They still owe ${FD.naira(owed)}.` : '') +
+      (over > 0 ? ` They have paid ${FD.naira(over)} more than that: your refund policy decides what happens to it.` : '');
+  };
+  const checkedOut = (b, r) => (r && r.nights_removed > 0
+    ? `${b.guest} is checked out. The stay now ends today: ${r.nights_removed} night${r.nights_removed === 1 ? '' : 's'} fewer.`
+    : `${b.guest} is checked out.`);
+  const checkedIn = (b, r) => (r && r.nights_added > 0
+    ? `${b.guest} is checked in. The stay now starts today: ${r.nights_added} more night${r.nights_added === 1 ? '' : 's'}.`
+    : `${b.guest} is checked in.`);
   const run = async (btn, errEl, fn) => {
     errEl.textContent = ''; busy(btn, true);
     try { await fn(); } catch (e) { errEl.textContent = e.message || 'That did not work.'; } finally { busy(btn, false); }
@@ -295,16 +318,17 @@
       const early = b.in > today();
       const inBtn = h('button', { class: 'btn', type: 'button', text: early ? 'Check in early' : 'Check in' });
       inBtn.addEventListener('click', () => {
-        if (early && !confirm(`${b.guest} is booked from ${FD.fmtDay(b.in)}. Check them in now?`)) return;
-        run(inBtn, err, async () => { await A.manage.status(b.id, 'checkin'); await after(`${b.guest} is checked in.`); });
+        if (early && !confirm(earlyAsk(b))) return;
+        run(inBtn, err, async () => { const r = await A.manage.status(b.id, 'checkin'); await after(checkedIn(b, r)); });
       });
       actions.push(inBtn);
     }
     if (b.status === 'checked_in') {
       const outBtn = h('button', { class: 'btn', type: 'button', text: 'Check out' });
       outBtn.addEventListener('click', () => run(outBtn, err, async () => {
-        if (balance > 0 && !confirm(`${b.guest} still owes ${FD.naira(balance)}. Check them out anyway?`)) return;
-        await A.manage.status(b.id, 'checkout'); await after(`${b.guest} is checked out.`);
+        const ask = checkoutAsk(b);
+        if (ask && !confirm(ask)) return;
+        const r = await A.manage.status(b.id, 'checkout'); await after(checkedOut(b, r));
       }));
       actions.push(outBtn);
     }
@@ -382,11 +406,11 @@
     if (!b) return;
     if (btn.dataset.act === 'manage') { openStay(b.id); return; }
     const out = btn.dataset.act === 'checkout';
-    if (!out && btn.dataset.early && !confirm(`${b.guest} is booked from ${FD.fmtDay(b.in)}. Check them in now?`)) return;
-    const owed = Math.max(0, b.total - (b.paid || 0));
-    if (out && owed > 0 && !confirm(`${b.guest} still owes ${FD.naira(owed)}. Check them out anyway?`)) return;
+    if (!out && btn.dataset.early && !confirm(earlyAsk(b))) return;
+    const ask = out ? checkoutAsk(b) : null;
+    if (ask && !confirm(ask)) return;
     busy(btn, true);
-    try { await A.manage.status(b.id, out ? 'checkout' : 'checkin'); say(`${b.guest} is checked ${out ? 'out' : 'in'}.`); await A.refresh(); }
+    try { const r = await A.manage.status(b.id, out ? 'checkout' : 'checkin'); say(out ? checkedOut(b, r) : checkedIn(b, r)); await A.refresh(); }
     catch (err) { say(err.message || 'That did not work.'); busy(btn, false); }
   });
   if ($('#svcFilter')) $('#svcFilter').addEventListener('change', renderServices);

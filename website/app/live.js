@@ -209,6 +209,7 @@
     not_booked: () => 'This booking is not waiting to check in.',
     not_in_house: () => 'This guest is not checked in.',
     closed: () => 'This booking is closed, so its room cannot change.',
+    early_no_room: (r) => 'No ' + (r.room_type || '') + ' room is free tonight, so this guest cannot check in before ' + new Date(r.check_in + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) + '. Offer another room type (cancel and rebook) or check them in on their day.',
     room_name: () => 'Give the room type a name (up to 60 letters).',
     room_count: () => 'Enter how many rooms of this type the hotel has (0 or more).',
     room_price: () => 'Enter the price a night in naira (0 or more).',
