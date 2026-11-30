@@ -579,7 +579,25 @@
 
   /* ---------- SETTINGS ---------- */
   if (page === 'settings') {
-    if (LIVE) $('.title-row').after(h('p', { class: 'foot-note', text: 'Preview: staff, channels and usage on this page are not connected to your hotel yet. Facts, the inbox and the daily summary are live.' }));
+    if (LIVE) $('.title-row').after(h('p', { class: 'foot-note', text: 'Preview: channels, voice and usage on this page are not connected to your hotel yet. Everything else here is live.' }));
+    // Staff alerts, for real: every alert goes to the hotel's staff Telegram group (hotels.staff_chat_id), so the panel says whether that
+    // group is connected and what it gets. The made-up people stay only in the public sample.
+    const ap = $('#alertsPanel'), H = LIVE && window.Alejo.hotel ? window.Alejo.hotel() : null;
+    if (ap && H) {
+      const on = H.staff_chat_id != null && H.staff_chat_id !== '', bot = H.bot_username ? '@' + H.bot_username : 'your Alejo bot';
+      ap.replaceChildren(
+        h('div', { class: 'srow' }, h('div', {},
+          h('div', { class: 't' }, 'Staff Telegram group ', h('span', { class: 'pill ' + (on ? 'pos' : 'warn'), text: on ? 'Connected' : 'Not connected' })),
+          h('p', { class: 'd', text: on
+            ? `${bot} posts every alert in your staff group, so everyone in the group sees it. Anyone can reply to the alert in Telegram, and the guest gets the reply.`
+            : `Add ${bot} to your staff Telegram group and send any message there, then tell Alejo. Until it is connected, questions Alejo cannot answer and alerts reach nobody.` }))),
+        h('div', { class: 'srow' }, h('div', {},
+          h('div', { class: 't', text: 'What the group gets' }),
+          h('p', { class: 'd', text: 'Questions Alejo cannot answer, new bookings, complaints and requests (chased until someone takes them), guests still in after checkout time, the daily summary, and Booking.com room counts if you switch them on.' }))),
+        h('div', { class: 'srow' }, h('div', {},
+          h('div', { class: 't', text: 'Who is in the group' }),
+          h('p', { class: 'd', text: 'Whoever you add in Telegram. Add the front desk for each shift and the duty manager; remove people who leave. Dashboard logins are separate (Team).' }))));
+    }
     $$('.tog:not([data-live])').forEach((t) => t.addEventListener('click', () => t.setAttribute('aria-checked', String(t.getAttribute('aria-checked') !== 'true'))));
     // the daily summary is real: its switch and hour are the settings DAILY_DIGEST and DAILY_DIGEST_HOUR that the scheduler reads
     const dgT = $('#dgtoggle'), dgH = $('#dghour');

@@ -57,7 +57,7 @@
 
   const emailOf = (jwt) => { try { return JSON.parse(atob(jwt.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).email.toLowerCase(); } catch (e) { return ''; } };
   const chooseHotel = async () => {                                   // staff see their own hotel(s); a platform admin sees all of them
-    HOTELS = await rest('hotels?select=id,slug,name,timezone&order=name');
+    HOTELS = await rest('hotels?select=id,slug,name,timezone,staff_chat_id,bot_username&order=name');
     if (!HOTELS || !HOTELS.length) throw new Error('This account is not on the staff list.');
     let want = null; try { want = localStorage.getItem(HKEY); } catch (e) { /* private mode */ }
     HOTEL = HOTELS.find((h) => h.id === want) || HOTELS[0];
