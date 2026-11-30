@@ -77,7 +77,7 @@
       rest(hq('bookings?select=*&order=check_in.desc&limit=1000')),
       rest(hq('escalations?select=*&order=created_at.desc&limit=500')),
       rest(hq('messages?select=guest_id,direction,text,created_at&guest_id=not.is.null&order=created_at.desc&limit=1000')),   // people who have not booked yet are counted on the Enquiries page, not shown as conversations
-      rest(hq('room_types?select=name,nightly_rate,total_rooms,active')),
+      rest(hq('room_types?select=name,nightly_rate,total_rooms,active,description')),
       rest(hq('knowledge_entries?select=id,category,question,answer,source&limit=1000')),
       rest(hq('hotel_settings?select=key,value&limit=500')),
       rest(hq('booking_payments?select=id,booking_id,amount,method,note,created_at&order=created_at.asc&limit=5000')),
@@ -177,6 +177,8 @@
 
     Object.assign(FD, { NOW: nowInfo(), RATES, bookings, byGuest, conversations, staff: [],
       roomTypes: rows.rooms.filter((r) => r.active !== false).map((r) => ({ name: r.name, rate: Number(r.nightly_rate) || 0, total: r.total_rooms })),
+      roomTypesAll: rows.rooms.map((r) => ({ name: r.name, rate: Number(r.nightly_rate) || 0, total: r.total_rooms, active: r.active !== false, description: r.description || '' }))
+        .sort((a, b) => a.rate - b.rate || a.name.localeCompare(b.name)),
       blocks: (rows.blocks || []).map((k) => ({ id: k.id, type: k.room_type, rooms: k.rooms, start: k.start_date, end: k.end_date, reason: k.reason || '' })) });
     // services (event hall, gym, pool ...) and the bookings made for them
     const svcAll = rows.services || [], svcById = Object.fromEntries(svcAll.map((x) => [x.id, x]));
@@ -207,6 +209,12 @@
     not_booked: () => 'This booking is not waiting to check in.',
     not_in_house: () => 'This guest is not checked in.',
     closed: () => 'This booking is closed, so its room cannot change.',
+    room_name: () => 'Give the room type a name (up to 60 letters).',
+    room_count: () => 'Enter how many rooms of this type the hotel has (0 or more).',
+    room_price: () => 'Enter the price a night in naira (0 or more).',
+    room_name_taken: (r) => 'There is already a room type called ' + (r.room_type || 'that') + '.',
+    below_booked: (r) => r.used + ' ' + (r.room_type || '') + ' rooms are already booked or blocked on ' + new Date(r.night + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) + ', so the hotel needs at least ' + r.used + ' until then.',
+    in_use: (r) => (r.room_type || 'This room type') + ' has bookings or blocked rooms, so it cannot be removed. Switch it off instead: it stops being sold and nothing is lost.',
     rooms: () => 'The number of rooms must be between 1 and the number the hotel has of that type.',
     service: () => 'That service is not available.',
     times: () => 'The end time must be after the start time.',
@@ -303,6 +311,11 @@
     take: (ids, name) => rest(hq('escalations?id=in.(' + ids.join(',') + ')&status=eq.open'), { method: 'PATCH', headers: { prefer: 'return=minimal' }, body: JSON.stringify({ assigned_to: name, assigned_at: name ? new Date().toISOString() : null }) }),   // name = null releases it
     clock: () => clock(new Date()),
     manage,
+    rooms: {                                                       // Settings > Rooms (sql/032): the database checks the person is a manager or the owner
+      save: (a) => call('manager_save_room_type', { p_hotel: HOTEL.id, p_old_name: a.oldName || null, p_name: a.name, p_total: a.total, p_rate: a.rate,
+        p_description: a.description || null, p_active: a.active !== false }),
+      remove: (name) => call('manager_remove_room_type', { p_hotel: HOTEL.id, p_name: name }),
+    },
     services: {                                                    // the Settings screen: only a manager's changes get through (row-level security says so)
       save: async (a) => {
         const body = { name: a.name, price: a.price, unit: a.unit, exclusive: !!a.exclusive, active: a.active !== false, notes: a.notes || null, sort: a.sort || 0 };

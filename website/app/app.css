@@ -1083,3 +1083,7 @@ html { scroll-padding-top: calc(var(--topbar) + 12px); }             /* "See who
   .pin > .tabs.pin-target { position: sticky; top: calc(var(--topbar) + 8px); z-index: 15; }
   .pin > .tabs.pin-target, .pin > .tabs.pin-target.stuck { box-shadow: 0 0 0 10px var(--sheet); }   /* keeps its grey track; a white margin hides what scrolls under */
 }
+
+/* Settings > Rooms: the same cards as Services */
+#roomList { display: grid; gap: 10px; }
+.room-sum { margin: 0 0 2px; }
