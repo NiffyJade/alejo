@@ -22,7 +22,7 @@
 <aside class="side" id="side" aria-label="Dashboard">
   <a class="brand" href="/app/index.html" aria-label="Alejo, today"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17a9 9 0 0 1 18 0z" fill="#111"/><rect x="2" y="18.5" width="20" height="2.5" rx="1" fill="#111"/><circle cx="12" cy="6.2" r="2" fill="#16a34a"/></svg><span class="brand-t"><b translate="no">Alejo</b></span></a>
   <div class="scope"><b>BrightSide Hotel</b><span>Lagos, Nigeria</span></div>
-  <nav class="nav" aria-label="Pages"><a href="/app/index.html">Today</a><a href="/app/inbox.html">Inbox <i class="cnt" id="needCount" role="img" aria-label="guests need you">3</i></a><a href="/app/enquiries.html">Enquiries</a><a href="/app/ratings.html">Ratings</a><a href="/app/bookings.html">Bookings</a><a href="/app/calendar.html">Calendar</a><p class="nav-h">Your hotel</p><a href="/app/earnings.html">Earnings</a><a href="/app/knowledge.html">Facts</a><a href="/app/settings.html" aria-current="page">Settings</a><a href="/app/team.html">Team</a></nav>
+  <nav class="nav" aria-label="Pages"><a href="/app/index.html">Today</a><a href="/app/inbox.html">Inbox <i class="cnt" id="needCount" role="img" aria-label="guests need you">3</i></a><a href="/app/enquiries.html">Enquiries</a><a href="/app/ratings.html">Ratings</a><a href="/app/bookings.html">Bookings</a><a href="/app/guests.html">Guests</a><a href="/app/calendar.html">Calendar</a><p class="nav-h">Your hotel</p><a href="/app/earnings.html">Earnings</a><a href="/app/activity.html">Activity</a><a href="/app/knowledge.html">Facts</a><a href="/app/settings.html" aria-current="page">Settings</a><a href="/app/team.html">Team</a></nav>
   <div class="side-foot">
     <div class="links"><a class="web-link" href="/">Website</a><span id="authSlot"></span></div>
     <div class="me"><span class="acct" id="acct" title="Amaka Okafor, front desk">AO</span><span><b id="meName">Amaka Okafor</b><small id="meRole">Front desk, nights</small></span></div>
@@ -64,6 +64,12 @@
         <div class="srow"><div><div class="t">Send the daily summary <span class="pill" id="dgstate"></span></div><p class="d">Arrivals and departures, rooms free tonight, new bookings and payments from the last 24 hours, and what needs a person. It goes to the staff group.</p></div><button class="tog" id="dgtoggle" data-live type="button" role="switch" aria-checked="true" aria-label="Send the daily summary"></button></div>
         <div class="f f-gap"><label for="dghour">Send it at</label><select id="dghour" name="digest_hour"><option value="6">6:00 AM</option><option value="7">7:00 AM</option><option value="8">8:00 AM</option><option value="9">9:00 AM</option><option value="10">10:00 AM</option></select><p class="help" id="dghelp">Lagos time. If a time was missed (for example the system was down), it is still sent within the next three hours.</p></div>
         <p class="sr" id="dgstatus" role="status" aria-live="polite"></p>
+      </div></section>
+    <section class="sset" aria-labelledby="s10"><div><h2 id="s10">Discounts</h2><p class="d">Front desk types a discount rate when they book or later on a stay, and Alejo works out the price. You can limit how much they may give.</p></div>
+      <div class="panel">
+        <div class="srow"><div><div class="t">Most the front desk may give <span class="pill" id="dcstate"></span></div><p class="d">Managers and the owner can always give any discount. Every discount is recorded with who gave it and why (see Activity). Leave empty for no limit.</p></div>
+          <div class="dc-input"><input class="minput" id="dcmax" type="number" min="0" max="100" step="1" inputmode="numeric" placeholder="No limit" aria-label="Most the front desk may give, in percent"><span aria-hidden="true">%</span></div></div>
+        <p class="p-gap"><button class="btn small" type="button" id="dcsave">Save</button></p><p class="d" id="dcnote" role="status" aria-live="polite"></p>
       </div></section>
     <section class="sset" aria-labelledby="s8"><div><h2 id="s8">Booking.com</h2><p class="d">For hotels that also sell rooms on Booking.com and set the room counts there by hand.</p></div>
       <div class="panel">

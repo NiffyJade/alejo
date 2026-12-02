@@ -370,7 +370,7 @@
           h('div', {}, h('h2', { text: b.guest }), h('small', { text: b.ref }))),
         h('span', { class: 'pill sd-pill ' + statusOf(b).cls, text: statusOf(b).word }),
         h('dl', { class: 'sd-kv' }, kv('Room', `${b.type}, room ${b.room}`), kv('Booked via', b.src), kv('Dates', `${FD.fmtDay(b.in)} to ${FD.fmtDay(b.out)}`), kv('Length', nights),
-          kv('Total', FD.naira(b.total)), tel ? h('div', {}, h('dt', { text: 'Phone' }), h('dd', {}, h('a', { href: 'tel:' + tel, text: b.phone }))) : null),
+          kv('Total', FD.naira(b.total) + (b.discount > 0 ? ` after ${String(Number(b.discount))}% off` : '')), LIVE ? kv('Booked by', b.bookedBy || (b.source === 'telegram' ? 'The Telegram bot' : 'Not recorded')) : null, tel ? h('div', {}, h('dt', { text: 'Phone' }), h('dd', {}, h('a', { href: 'tel:' + tel, text: b.phone }))) : null),
         LIVE && pay.state !== 'none' ? h('div', { class: 'sd-pay ' + pay.state }, h('div', { class: 'sd-pay-t' }, h('b', { text: pay.state === 'paid' ? 'Paid in full' : pay.state === 'unpaid' ? 'Nothing paid yet' : `Paid ${FD.naira(pay.paid)} of ${FD.naira(pay.total)}` }),
           pay.balance > 0 ? h('span', { text: 'Balance ' + FD.naira(pay.balance) }) : null), h('i', { class: 'sd-bar', 'aria-hidden': 'true' }, h('b', { style: 'width:' + pay.pct + '%' }))) : null,
         isOverdue(b) ? h('p', { class: 'sd-note od', text: `Past checkout time (${checkoutText() || 'midday'}). If they have left, check them out below. If they are staying on, tell the front desk.` }) : null,
@@ -382,6 +382,7 @@
           h('p', { class: 'sd-auto', text: 'Reminders and the thank-you are sent automatically.' })),
         h('div', { class: 'sd-actions' },
           main ? act('', main.label, main.act, { 'data-early': main.early ? '1' : false }) : null,
+          LIVE ? act('line', 'Print slip', 'slip') : null,
           b.linked === false ? (tel ? h('a', { class: 'btn line', href: 'tel:' + tel, text: 'Call guest' }) : h('p', { class: 'foot-note', text: 'Not on Telegram yet and no phone number saved.' })) : h('a', { class: 'btn line', href: '/app/inbox.html?c=' + encodeURIComponent(b.guestId), text: 'Message guest on Telegram' }),
           act('line', 'Manage stay: room, payments, cancel', 'manage')),
         off ? h('p', { class: 'foot-note', text: 'Sample data. Sign in to check guests in and out and to manage stays.' }) : null].filter(Boolean));   // an absent part must not print as "null"
@@ -617,6 +618,25 @@
       dgT.addEventListener('click', () => { if (!LIVE) return; dgT.disabled = true; dgSave('DAILY_DIGEST', dgOn() ? 'no' : 'yes', dgOn() ? 'The daily summary is off.' : 'The daily summary is on.'); });
       dgH.addEventListener('change', () => { if (!LIVE) return; dgSave('DAILY_DIGEST_HOUR', dgH.value, 'The daily summary will be sent at ' + dgH.options[dgH.selectedIndex].text + '.'); });
       dgPaint();
+    }
+    // Discounts: the most front desk may give (setting DISCOUNT_STAFF_MAX_PERCENT; sql/036 checks it when a discount is given)
+    const dcM = $('#dcmax'), dcS = $('#dcsave');
+    if (dcM && dcS) {
+      const cur = () => String((window.FD_FACTS || {}).DISCOUNT_STAFF_MAX_PERCENT || '').trim();
+      const dcPaint = () => { dcM.value = /^\d+(\.\d+)?$/.test(cur()) ? cur() : ''; dcM.disabled = dcS.disabled = !LIVE; $('#dcstate').textContent = LIVE ? (dcM.value ? `Up to ${dcM.value}%` : 'No limit') : 'Sample'; };
+      dcS.addEventListener('click', async () => {
+        const v = dcM.value.trim();
+        if (v !== '' && !(Number(v) >= 0 && Number(v) <= 100)) { $('#dcnote').textContent = 'Enter a number from 0 to 100, or leave it empty for no limit.'; return; }
+        dcS.disabled = true;
+        try {
+          await window.Alejo.saveFact('DISCOUNT_STAFF_MAX_PERCENT', v);
+          window.FD_FACTS = Object.assign(window.FD_FACTS || {}, { DISCOUNT_STAFF_MAX_PERCENT: v });
+          await window.Alejo.refresh();
+          $('#dcnote').textContent = v === '' ? 'Saved. The front desk has no limit.' : `Saved. The front desk may give up to ${v}% off.`;
+        } catch (e) { $('#dcnote').textContent = /row-level|permission|violates/i.test(e.message) ? 'Only a manager or the owner can change this.' : (e.message || 'Could not save that.'); }
+        finally { dcS.disabled = !LIVE; dcPaint(); }
+      });
+      dcPaint();
     }
     // Booking.com: the setting BOOKINGCOM_SYNC that the scheduler reads (sql/031, part K). Off by default.
     const bdT = $('#bdctoggle');

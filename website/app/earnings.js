@@ -109,7 +109,8 @@
     $('#erSplit').replaceChildren(
       h('div', {}, h('dt', { text: 'For rooms' }), h('dd', { text: money(r.by_kind.rooms) })),
       h('div', {}, h('dt', { text: 'For services' }), h('dd', { text: money(r.by_kind.services) })),
-      ...(t.refunds > 0 ? [h('div', {}, h('dt', { text: 'Refunded' }), h('dd', { text: money(t.refunds) }))] : []));
+      ...(t.refunds > 0 ? [h('div', {}, h('dt', { text: 'Refunded' }), h('dd', { text: money(t.refunds) }))] : []),
+      ...(t.discounts > 0 ? [h('div', {}, h('dt', { text: 'Discounts given' }), h('dd', { text: money(t.discounts) }))] : []));
     const o = r.owed;
     $('#erFind').replaceChildren(...(o.count
       ? [h('b', { text: money(o.total) }), ` is still owed by ${o.count === 1 ? 'one guest' : o.count + ' guests'}. `, h('a', { href: '#erOwed', text: 'See who' })]

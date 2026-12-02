@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Activity · Alejo staff dashboard</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#f3f5fa">
+<meta name="color-scheme" content="light">
+<link rel="preconnect" href="https://api.fontshare.com">
+<link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
+<link href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600,700&f[]=cabinet-grotesk@700,800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/app/app.css">
+<script src="/app/boot.js"></script>
+</head>
+<body data-page="activity">
+<a class="skip" href="#main">Skip to content</a>
+<div class="app">
+<aside class="side" id="side" aria-label="Dashboard">
+  <a class="brand" href="/app/index.html" aria-label="Alejo, today"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17a9 9 0 0 1 18 0z" fill="#111"/><rect x="2" y="18.5" width="20" height="2.5" rx="1" fill="#111"/><circle cx="12" cy="6.2" r="2" fill="#16a34a"/></svg><span class="brand-t"><b translate="no">Alejo</b></span></a>
+  <div class="scope"><b>BrightSide Hotel</b><span>Lagos, Nigeria</span></div>
+  <nav class="nav" aria-label="Pages"><a href="/app/index.html">Today</a><a href="/app/inbox.html">Inbox <i class="cnt" id="needCount" role="img" aria-label="guests need you">3</i></a><a href="/app/enquiries.html">Enquiries</a><a href="/app/ratings.html">Ratings</a><a href="/app/bookings.html">Bookings</a><a href="/app/guests.html">Guests</a><a href="/app/calendar.html">Calendar</a><p class="nav-h">Your hotel</p><a href="/app/earnings.html">Earnings</a><a href="/app/activity.html" aria-current="page">Activity</a><a href="/app/knowledge.html">Facts</a><a href="/app/settings.html">Settings</a><a href="/app/team.html">Team</a></nav>
+  <div class="side-foot">
+    <div class="links"><a class="web-link" href="/">Website</a><span id="authSlot"></span></div>
+    <div class="me"><span class="acct" id="acct" title="Alejo admin">AA</span><span><b id="meName">Alejo admin</b><small id="meRole">Alejo admin</small></span></div>
+  </div>
+</aside>
+<div class="scrim" id="scrim"></div>
+<div class="frame-main">
+  <header class="top">
+    <button class="menu-btn" id="menuBtn" type="button" aria-expanded="false" aria-controls="side">Menu</button>
+    <span class="top-name" translate="no">Alejo</span>
+    <div class="search"><label class="sr" for="q">Search</label><input id="q" name="q" type="search" placeholder="Search stays…" autocomplete="off" spellcheck="false"><kbd aria-hidden="true">/</kbd></div>
+    <span class="demo-note" id="demoNote">Sample data, Tue 27 Oct, 02:31</span>
+  </header>
+<main class="sheet" id="main">
+  <div class="title-row ac-title">
+    <div><h1>Activity</h1><p class="sub">Who did what, and when. Every booking, payment, check-in and change is recorded against the person who made it.</p></div>
+    <div class="er-period">
+      <div class="tabs" role="group" aria-label="Period" id="acTabs">
+        <button class="tab" type="button" data-p="today" aria-pressed="true">Today</button>
+        <button class="tab" type="button" data-p="week" aria-pressed="false"><span class="lg">This week</span><span class="sh">Week</span></button>
+        <button class="tab" type="button" data-p="month" aria-pressed="false"><span class="lg">This month</span><span class="sh">Month</span></button>
+        <button class="tab" type="button" data-p="custom" aria-pressed="false" aria-expanded="false" aria-controls="acCustom"><span class="lg">Pick dates</span><span class="sh">Dates</span></button>
+      </div>
+      <form class="er-custom" id="acCustom" hidden>
+        <label>From <input class="field" type="date" id="acFrom" required></label>
+        <label>To <input class="field" type="date" id="acTo" required></label>
+        <button class="btn small" type="submit">Show</button>
+      </form>
+    </div>
+  </div>
+  <p class="merr" id="acErr" role="alert"></p>
+  <section class="er-card" aria-labelledby="h-people">
+    <div class="blk-h"><h2 id="h-people">By person</h2><span id="acPeopleNote"></span></div>
+    <p class="er-hint">What each login did in this period. Choose a row to see only that person's actions below.</p>
+    <div class="er-table ac-people" id="acPeople" data-skel="rows:3"></div>
+  </section>
+  <section class="er-card ac-feed-card" aria-labelledby="h-feed">
+    <div class="blk-h"><h2 id="h-feed">Everything that happened</h2>
+      <div class="ac-filters">
+        <label class="sr" for="acWho">Person</label><select id="acWho"><option value="">Everyone</option></select>
+        <label class="sr" for="acKind">Kind of action</label><select id="acKind"><option value="">Every kind</option></select>
+      </div></div>
+    <p class="foot-note" id="acNote" role="status" aria-live="polite"></p>
+    <div id="acFeed" data-skel="rows:6"></div>
+  </section>
+</main>
+</div>
+</div>
+
+<script src="/app/data.js"></script>
+<script src="/app/live.js"></script>
+<script src="/app/app.js"></script>
+<script src="/app/earnings-core.js"></script>
+<script src="/app/activity.js"></script>
+</body>
+</html>

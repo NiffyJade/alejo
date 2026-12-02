@@ -120,7 +120,10 @@
       const pays = paidBy[b.id] || [];
       return { id: b.id, ref: b.id.slice(0, 8).toUpperCase(), code: String(b.stay_code || ''), guest: g.name, guestId: g.id, room: b.room_number || 'not assigned', type: b.room_type || 'Room', in: b.check_in, out: b.check_out,
         created: b.created_at, phone: g.phone || '', src: SRC[b.source] || (g.telegram_chat_id ? 'Telegram' : 'Phone'), source: b.source || '', status: b.status, rating: b.rating || null, roomNo: b.room_number || '',
-        payments: pays, paid: pays.reduce((s, p) => s + p.amount, 0), stage, note: when[0] + ' ' + stamp(when[1]), linked: !!g.telegram_chat_id, hue: hue(g.name), nights, total: nights * (b.nightly_rate != null ? Number(b.nightly_rate) : (RATES[b.room_type] || 0)) };   // the price it was booked at (sql/029); older rows fall back to today's rate
+        payments: pays, paid: pays.reduce((s, p) => s + p.amount, 0), stage, note: when[0] + ' ' + stamp(when[1]), linked: !!g.telegram_chat_id, hue: hue(g.name), nights,
+        listRate: b.nightly_rate != null ? Number(b.nightly_rate) : (RATES[b.room_type] || 0), discount: Number(b.discount_percent) || 0, discountReason: b.discount_reason || '', discountBy: b.discount_by || '', bookedBy: b.created_by || '',
+        rate: b.net_rate != null ? Number(b.net_rate) : b.nightly_rate != null ? Number(b.nightly_rate) : (RATES[b.room_type] || 0),
+        total: nights * (b.net_rate != null ? Number(b.net_rate) : b.nightly_rate != null ? Number(b.nightly_rate) : (RATES[b.room_type] || 0)) };   // the price it was booked at (sql/029); older rows fall back to today's rate
     });
     const byGuest = {};
     bookings.forEach((b) => { if (!byGuest[b.guest] || b.in > byGuest[b.guest].in) byGuest[b.guest] = b; });
@@ -210,6 +213,9 @@
     not_in_house: () => 'This guest is not checked in.',
     closed: () => 'This booking is closed, so its room cannot change.',
     early_no_room: (r) => 'No ' + (r.room_type || '') + ' room is free tonight, so this guest cannot check in before ' + new Date(r.check_in + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) + '. Offer another room type (cancel and rebook) or check them in on their day.',
+    discount: () => 'A discount is a percentage from 0 to 100.',
+    discount_limit: (r) => 'Front desk can give up to ' + r.max + '% off. Ask a manager for more.',
+    phone_taken: () => 'Another guest already has that phone number. Open that guest instead.',
     room_name: () => 'Give the room type a name (up to 60 letters).',
     room_count: () => 'Enter how many rooms of this type the hotel has (0 or more).',
     room_price: () => 'Enter the price a night in naira (0 or more).',
@@ -234,7 +240,9 @@
   const manage = {
     availability: (ci, co) => rest('rpc/staff_availability', { method: 'POST', body: JSON.stringify({ p_hotel: HOTEL.id, p_check_in: ci, p_check_out: co }) }),
     create: (a) => call('staff_create_booking', { p_hotel: HOTEL.id, p_name: a.name, p_phone: a.phone || null, p_room_type: a.type, p_check_in: a.ci, p_check_out: a.co, p_source: a.source,
-      p_room_number: a.room || null, p_check_in_now: !!a.checkInNow, p_paid: a.paid || 0, p_payment_method: a.method || null }),
+      p_room_number: a.room || null, p_check_in_now: !!a.checkInNow, p_paid: a.paid || 0, p_payment_method: a.method || null,
+      p_guest_id: a.guestId || null, p_discount: a.discount || 0, p_discount_reason: a.discountReason || null }),
+    discount: (id, percent, reason) => call('staff_set_discount', { p_id: id, p_percent: percent, p_reason: reason || null }),
     cancel: (id, reason) => call('staff_cancel_booking', { p_id: id, p_reason: reason || null }),
     status: (id, action) => call('staff_set_status', { p_id: id, p_action: action }),
     room: (id, room) => call('staff_set_room', { p_id: id, p_room: room }),
@@ -290,7 +298,7 @@
 
   /* ---------- the public object app.js uses ---------- */
   const RANK = { staff: 1, manager: 2, owner: 3, admin: 4 };
-  const NEEDS = { enquiries: 'manager', ratings: 'manager', facts: 'manager', settings: 'manager', team: 'owner', earnings: 'owner', hotels: 'admin' };   // each restricted page and the lowest role that may open it
+  const NEEDS = { enquiries: 'manager', ratings: 'manager', facts: 'manager', settings: 'manager', team: 'owner', earnings: 'owner', hotels: 'admin', activity: 'manager' };   // each restricted page and the lowest role that may open it
   // Earnings: the owner, or a manager once the owner has switched it on for managers (the database checks the same rule: can_see_earnings)
   const seesEarnings = async () => Alejo.can('owner') || (Alejo.can('manager') && (await rest('rpc/can_see_earnings', { method: 'POST', body: JSON.stringify({ p_hotel: HOTEL.id }) }).catch(() => false)) === true);
   const Alejo = {
@@ -312,6 +320,15 @@
     take: (ids, name) => rest(hq('escalations?id=in.(' + ids.join(',') + ')&status=eq.open'), { method: 'PATCH', headers: { prefer: 'return=minimal' }, body: JSON.stringify({ assigned_to: name, assigned_at: name ? new Date().toISOString() : null }) }),   // name = null releases it
     clock: () => clock(new Date()),
     manage,
+    guests: {                                                      // the Guests page and the guest search in New booking (sql/037)
+      find: (q) => rest('rpc/staff_find_guests', { method: 'POST', body: JSON.stringify({ p_hotel: HOTEL.id, p_q: q || '', p_limit: 20 }) }),
+      profile: (id) => call('staff_guest_profile', { p_hotel: HOTEL.id, p_guest: id }),
+      save: (a) => call('staff_save_guest', { p_hotel: HOTEL.id, p_guest: a.id, p_name: a.name, p_phone: a.phone || null, p_notes: a.notes || null, p_usual_discount: a.usualDiscount || 0 }),
+    },
+    activity: {                                                    // the Activity page, managers and the owner (sql/038)
+      feed: (a) => rest('rpc/activity_feed', { method: 'POST', body: JSON.stringify({ p_hotel: HOTEL.id, p_from: a.from, p_to: a.to, p_actor: a.actor || null, p_action: a.action || null, p_limit: a.limit || 300 }) }),
+      summary: (a) => rest('rpc/activity_summary', { method: 'POST', body: JSON.stringify({ p_hotel: HOTEL.id, p_from: a.from, p_to: a.to }) }),
+    },
     rooms: {                                                       // Settings > Rooms (sql/032): the database checks the person is a manager or the owner
       save: (a) => call('manager_save_room_type', { p_hotel: HOTEL.id, p_old_name: a.oldName || null, p_name: a.name, p_total: a.total, p_rate: a.rate,
         p_description: a.description || null, p_active: a.active !== false }),
@@ -441,7 +458,7 @@
         if (role) role.textContent = Alejo.me.role === 'admin' ? 'Alejo admin' : Alejo.me.role.charAt(0).toUpperCase() + Alejo.me.role.slice(1);
       }
       document.querySelectorAll('.nav a').forEach((a) => {          // links to pages this role cannot open leave the menu
-        const m = (a.getAttribute('href') || '').match(/\/(enquiries|ratings|knowledge|settings|team|earnings|hotels)\.html/);
+        const m = (a.getAttribute('href') || '').match(/\/(enquiries|ratings|knowledge|settings|team|earnings|hotels|activity)\.html/);
         if (m && (m[1] === 'earnings' ? !Alejo.seeEarnings : m[1] === 'hotels' ? !Alejo.can('admin') : !Alejo.can(m[1] === 'team' ? 'owner' : 'manager'))) a.remove();
       });
       const nav = document.querySelector('.nav');
@@ -503,6 +520,7 @@
       Alejo.denied = page === 'earnings' ? !Alejo.seeEarnings : !!pageNeed && !Alejo.can(pageNeed); Alejo.deniedFor = pageNeed;
       build(rows);
       Alejo.live = true; lastUpdate = new Date();
+      try { if (!sessionStorage.getItem('alejo_signin_noted')) { sessionStorage.setItem('alejo_signin_noted', '1'); rest('rpc/note_signin', { method: 'POST', body: JSON.stringify({ p_hotel: HOTEL.id }) }).catch(() => {}); } } catch (e) { /* private mode */ }
       dressWhenReady();
       startRealtime();                                              // from here on the screens update by themselves
       return true;

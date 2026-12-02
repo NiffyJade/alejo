@@ -42,6 +42,18 @@
 
   // runs an action on a button: disables it meanwhile and shows the error (if any) in the dialog
   const busy = (btn, on) => { btn.disabled = on; btn.setAttribute('aria-busy', String(on)); };
+  // discounts (sql/036): a percentage off the nightly price, rounded to the whole naira a night; the total is nights x that price
+  const pct = (n) => String(Number(n)).replace(/\.0+$/, '');
+  const netRate = (rate, d) => Math.round(rate * (1 - (Number(d) || 0) / 100));
+  const priceText = (rate, nights, d, paid) => {
+    if (!rate || !nights) return '';
+    d = Math.min(100, Math.max(0, Number(d) || 0));
+    const list = rate * nights, net = netRate(rate, d), total = net * nights;
+    let t = `${plural(nights, 'night', 'nights')} × ${FD.naira(rate)} = ${FD.naira(list)}.`;
+    if (d > 0) t += ` ${pct(d)}% off: ${FD.naira(net)} a night, ${FD.naira(total)} in all (${FD.naira(list - total)} less).`;
+    if (paid > 0) t += paid > total ? ` They are paying ${FD.naira(paid - total)} more than the total.` : paid === total ? ' Paid in full.' : ` Balance ${FD.naira(total - paid)}.`;
+    return t;
+  };
   // an early arrival: checking in makes the stay start today (sql/034), with the extra nights at the price the booking was sold at
   const nightsTo = (from, to) => Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86400000);
   const earlyAsk = (b) => {
@@ -86,9 +98,11 @@
   };
 
   /* ---------- new booking ---------- */
-  const openNew = () => {
+  const openNew = (prefill) => {
     const t0 = today();
+    let picked = null;                                              // a returning guest chosen from the search (sql/037)
     const f = {
+      find: input({ type: 'search', autocomplete: 'off', placeholder: 'Type a name or phone number', 'aria-label': 'Find a returning guest' }),
       name: input({ type: 'text', required: true, maxlength: 80, autocomplete: 'off' }),
       phone: input({ type: 'tel', inputmode: 'tel', autocomplete: 'off', placeholder: '0803 000 0000' }),
       type: select(FD.roomTypes.map((r) => [r.name, `${r.name} (${FD.naira(r.rate)} a night)`])),
@@ -99,41 +113,92 @@
       now: h('input', { type: 'checkbox' }),
       paid: input({ type: 'number', min: '0', step: '100', placeholder: '0', inputmode: 'numeric' }),
       method: select(METHODS),
+      discount: input({ type: 'number', min: '0', max: '100', step: '0.5', inputmode: 'decimal', placeholder: '0', 'aria-label': 'Discount in percent' }),
+      dreason: input({ type: 'text', maxlength: 200, autocomplete: 'off', placeholder: 'Optional, for example regular guest' }),
     };
     const nowRow = h('label', { class: 'mcheck' }, f.now, 'The guest is here now: check them in');
     const avail = availabilityHint(() => [f.ci.value, f.co.value]);
+    const price = h('p', { class: 'mprice', 'aria-live': 'polite' });
+    const results = h('div', { class: 'mresults' });
+    const chip = h('p', { class: 'mchip', hidden: true });
+    const reasonField = field('Reason for the discount', f.dreason);
     const err = h('p', { class: 'merr', role: 'alert' });
     const submit = h('button', { class: 'btn', type: 'submit', text: 'Create booking' });
+    const updatePrice = () => {
+      const t = FD.roomTypes.find((r) => r.name === f.type.value), n = f.ci.value && f.co.value && f.co.value > f.ci.value ? nightsTo(f.ci.value, f.co.value) : 0;
+      price.textContent = priceText(t ? t.rate : 0, n, f.discount.value, Number(f.paid.value) || 0);
+      reasonField.hidden = !(Number(f.discount.value) > 0);
+    };
     const sync = () => {
       if (f.co.value && f.ci.value && f.co.value <= f.ci.value) f.co.value = addDays(f.ci.value, 1);
       f.co.min = f.ci.value ? addDays(f.ci.value, 1) : t0;
       nowRow.hidden = f.ci.value !== t0;
       if (nowRow.hidden) f.now.checked = false;
-      avail.update();
+      avail.update(); updatePrice();
     };
     f.ci.addEventListener('change', sync); f.co.addEventListener('change', sync);
+    [f.type, f.discount, f.paid].forEach((el) => el.addEventListener('input', updatePrice));
+    f.type.addEventListener('change', updatePrice);
+
+    const clearPick = () => { picked = null; chip.hidden = true; };
+    const pick = (g) => {
+      picked = g; f.name.value = g.name; f.phone.value = g.phone ? String(g.phone).replace(/^\+234/, '0') : '';
+      if (g.last_room_type && FD.roomTypes.some((r) => r.name === g.last_room_type)) f.type.value = g.last_room_type;
+      f.discount.value = Number(g.usual_discount) > 0 ? pct(g.usual_discount) : '';
+      chip.hidden = false;
+      chip.replaceChildren(`Booking for ${g.name}, a returning guest${g.stays ? ` (${plural(g.stays, 'stay', 'stays')})` : ''}.${g.notes ? ' Note: ' + g.notes + '.' : ''} `,
+        h('button', { class: 'web-link', type: 'button', text: 'Not them', onclick: clearPick }));
+      results.replaceChildren(); f.find.value = '';
+      updatePrice();
+    };
+    f.name.addEventListener('input', () => { if (picked && f.name.value.trim() !== picked.name) clearPick(); });   // a different name is a different guest
+    let timer = null, seq = 0;
+    f.find.addEventListener('input', () => {
+      clearTimeout(timer);
+      const q = f.find.value.trim();
+      if (q.length < 2) { results.replaceChildren(); return; }
+      timer = setTimeout(async () => {
+        const n = ++seq;
+        try {
+          const rows = await A.guests.find(q);
+          if (n !== seq) return;
+          results.replaceChildren(...(rows.length ? rows.slice(0, 6).map((g) => h('button', { class: 'mresult', type: 'button', onclick: () => pick(g) },
+            h('b', { text: g.name }),
+            h('small', { text: [g.phone, g.stays ? plural(g.stays, 'stay', 'stays') : 'no stays yet', g.last_room_type ? 'usually ' + g.last_room_type : '', Number(g.usual_discount) > 0 ? pct(g.usual_discount) + '% off usually' : ''].filter(Boolean).join(' · ') })))
+            : [h('p', { class: 'mhint', text: 'No guest found. Fill in the details below to add them as a new guest.' })]));
+        } catch (e) { if (n === seq) results.replaceChildren(); }
+      }, 220);
+    });
+
     const form = h('form', { class: 'msec', novalidate: false, onsubmit: (e) => {
       e.preventDefault();
       run(submit, err, async () => {
         const r = await A.manage.create({ name: f.name.value, phone: f.phone.value, type: f.type.value, ci: f.ci.value, co: f.co.value, source: f.source.value,
-          room: f.room.value, checkInNow: f.now.checked && !nowRow.hidden, paid: Number(f.paid.value || 0), method: f.method.value });
-        dlg.close();
-        say(`Booked ${r.guest_name}, ${r.room_type}, reference ${r.ref}.`);
+          room: f.room.value, checkInNow: f.now.checked && !nowRow.hidden, paid: Number(f.paid.value || 0), method: f.method.value,
+          guestId: picked ? picked.id : null, discount: Number(f.discount.value) || 0, discountReason: f.dreason.value });
         await A.refresh();
+        const msg = `Booked ${r.guest_name}, ${r.room_type}, reference ${r.ref}${r.discount_percent > 0 ? `, ${pct(r.discount_percent)}% off, ${FD.naira(r.total)} in all` : ''}.`;
+        say(msg);
+        openStay(r.booking_id, msg);                               // the stay opens right away: payments, discount, and the slip to print
       });
     } },
       kindPicker('room'),
+      field('Returning guest?', f.find, 'Type part of their name or phone number and pick them: the form fills in.'),
+      results, chip,
       h('div', { class: 'mgrid' },
         field('Guest name', f.name), field('Phone number', f.phone, 'Used to find the guest again and to link Telegram later.'),
         field('Room type', f.type), field('Source', f.source),
         field('Check-in', f.ci), field('Check-out', f.co),
-        field('Room number', f.room), field('Amount paid so far (₦)', f.paid)),
-      h('div', { class: 'mgrid' }, field('Payment method', f.method), h('span')),
+        field('Room number', f.room), field('Discount (%)', f.discount, 'Optional. Alejo works out the price.')),
+      reasonField,
+      price,
+      h('div', { class: 'mgrid' }, field('Amount paid so far (₦)', f.paid), field('Payment method', f.method)),
       avail.el, nowRow,
       h('div', { class: 'mact' }, submit, h('button', { class: 'btn line', type: 'button', onclick: () => dlg.close(), text: 'Cancel' })), err);
     show('New booking', form);
-    avail.update();
-    f.name.focus();
+    avail.update(); updatePrice();
+    if (prefill && prefill.guest) pick(prefill.guest);
+    (prefill && prefill.guest ? f.ci : f.find).focus();
   };
 
 
@@ -288,7 +353,10 @@
     const kv = h('dl', { class: 'mkv' },
       [['Reference', b.ref], ['Status', STATUS[b.status] || b.status], ['Room', `${b.type}${b.roomNo ? ', room ' + b.roomNo : ', room not assigned'}`],
         ['Stay', `${FD.fmtDay(b.in)} to ${FD.fmtDay(b.out)} (${plural(b.nights, 'night', 'nights')})`], ['Source', b.src],
-        ['Total', FD.naira(b.total)], ['Paid', FD.naira(b.paid || 0)], ['Balance', balance > 0 ? FD.naira(balance) : 'None']].concat(b.rating ? [['Guest rating', b.rating + ' out of 5']] : [])
+        ...(b.discount > 0 ? [['Price a night', `${FD.naira(b.rate)} (list price ${FD.naira(b.listRate)}, ${pct(b.discount)}% off)`]] : []),
+        ['Total', FD.naira(b.total) + (b.discount > 0 ? ` after ${pct(b.discount)}% off` : '')], ['Paid', FD.naira(b.paid || 0)],
+        ['Balance', balance > 0 ? FD.naira(balance) : b.total > 0 ? 'None: paid in full' : 'None'], ['Booked by', b.bookedBy || (b.source === 'telegram' ? 'The Telegram bot' : 'Not recorded')]]
+        .concat(b.rating ? [['Guest rating', b.rating + ' out of 5']] : [])
         .flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { text: v })]));
 
     // room number
@@ -311,6 +379,25 @@
     const payList = (b.payments || []).map((p) => h('div', { class: 'mpay' },
       h('span', {}, `${p.amount < 0 ? 'Refund ' : ''}${FD.naira(Math.abs(p.amount))}`, h('small', { text: [p.method, p.note].filter(Boolean).map((s) => ' ' + s).join(' ·') })),
       h('small', { text: new Date(p.at).toLocaleString('en-GB', { timeZone: ((window.Alejo && window.Alejo.hotel && window.Alejo.hotel() && window.Alejo.hotel().timezone) || 'Africa/Lagos'), day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) })));
+
+    // a discount: type the rate, Alejo does the sums (booked or in-house stays only)
+    let discountBox = null;
+    if (b.status === 'booked' || b.status === 'checked_in') {
+      const dpct = input({ type: 'number', min: '0', max: '100', step: '0.5', inputmode: 'decimal', value: b.discount ? pct(b.discount) : '', placeholder: '0', 'aria-label': 'Discount in percent' });
+      const dwhy = input({ type: 'text', maxlength: 200, autocomplete: 'off', value: b.discountReason || '', placeholder: 'Reason (optional)', 'aria-label': 'Reason for the discount' });
+      const dprice = h('p', { class: 'mprice', 'aria-live': 'polite' });
+      const showCalc = () => { dprice.textContent = priceText(b.listRate, b.nights, dpct.value, b.paid || 0); };
+      dpct.addEventListener('input', showCalc); showCalc();
+      const apply = h('button', { class: 'btn line', type: 'button', text: b.discount > 0 ? 'Update discount' : 'Apply discount' });
+      apply.addEventListener('click', () => run(apply, err, async () => {
+        const d = Number(dpct.value) || 0;
+        await A.manage.discount(b.id, d, dwhy.value);
+        await after(d > 0 ? `${pct(d)}% off applied.` : 'Discount removed.');
+      }));
+      discountBox = h('div', { class: 'msec' }, h('h3', { text: 'Discount' }),
+        b.discount > 0 ? h('p', { class: 'mhint', text: `${pct(b.discount)}% off, given by ${b.discountBy || 'staff'}${b.discountReason ? ': ' + b.discountReason : ''}.` }) : null,
+        h('div', { class: 'mgrid' }, field('Discount (%)', dpct), field('Reason', dwhy)), dprice, h('div', { class: 'mact' }, apply));
+    }
 
     // check in / out and cancel
     const actions = [];
@@ -344,15 +431,66 @@
       showCancel.addEventListener('click', () => { cancelBox.hidden = !cancelBox.hidden; showCancel.setAttribute('aria-expanded', String(!cancelBox.hidden)); if (!cancelBox.hidden) reason.focus(); });
       actions.push(showCancel);
     }
+    actions.push(h('button', { class: 'btn line', type: 'button', text: 'Print slip', onclick: () => openSlip(b) }));
 
     show(b.guest,
       note ? h('p', { class: 'mhint', role: 'status', text: note }) : null,
       kv,
       actions.length ? h('div', { class: 'mact' }, actions) : null, cancelBox,
+      discountBox,
       h('div', { class: 'msec' }, h('h3', { text: 'Room number' }), h('div', { class: 'mact' }, room, saveRoom)),
       h('div', { class: 'msec' }, h('h3', { text: 'Payments' }), ...(payList.length ? payList : [h('p', { class: 'mhint', text: 'No payments recorded yet.' })]),
         h('div', { class: 'mgrid' }, amount, method), pnote, h('div', { class: 'mact' }, addPay), h('p', { class: 'mhint', text: 'Use a minus sign for a refund.' })),
       err);
+  };
+
+  /* ---------- the guest slip: 80 mm (or 58 mm) receipt paper, with a signature place for check-in and for check-out ---------- */
+  const slipNode = (b) => {
+    const facts = window.FD_FACTS || {}, hotel = (A.hotel && A.hotel()) || {}, me = (A.me && (A.me.name || A.me.email)) || '';
+    const row = (k, v, cls) => h('div', { class: 'slip-row ' + (cls || '') }, h('span', { text: k }), h('span', { text: v }));
+    const rule = () => h('hr', { class: 'slip-rule' });
+    const owed = Math.max(0, b.total - (b.paid || 0));
+    const sign = (label) => h('div', { class: 'slip-sign' }, h('b', { text: label }), h('div', { class: 'slip-line', text: 'Guest signature' }),
+      h('div', { class: 'slip-meta' }, h('span', { text: 'Date and time:' }), h('span', { class: 'slip-fill' })), h('div', { class: 'slip-meta' }, h('span', { text: 'Staff:' }), h('span', { class: 'slip-fill' })));
+    return h('div', { class: 'slip' },
+      h('div', { class: 'slip-head' }, h('b', { text: facts.HOTEL_NAME || hotel.name || 'Hotel' }),
+        facts.HOTEL_ADDRESS ? h('span', { text: facts.HOTEL_ADDRESS }) : null, facts.HOTEL_PHONE ? h('span', { text: 'Tel ' + facts.HOTEL_PHONE }) : null),
+      rule(), row('GUEST SLIP', 'Ref ' + b.ref, 'strong'), rule(),
+      row('Guest', b.guest), b.phone ? row('Phone', b.phone) : null,
+      row('Room', `${b.type}${b.roomNo ? ' ' + b.roomNo : ''}`),
+      row('Check-in', FD.fmtDay(b.in) + ' ' + b.in.slice(0, 4)), row('Check-out', FD.fmtDay(b.out) + ' ' + b.out.slice(0, 4)), row('Nights', String(b.nights)), rule(),
+      row(`${b.nights} × ${FD.naira(b.listRate)}`, FD.naira(b.listRate * b.nights)),
+      b.discount > 0 ? row(`Discount ${pct(b.discount)}%`, '−' + FD.naira(b.listRate * b.nights - b.total)) : null,
+      row('TOTAL', FD.naira(b.total), 'strong'), row('Paid', FD.naira(b.paid || 0)),
+      row(owed > 0 ? 'BALANCE' : 'PAID IN FULL', owed > 0 ? FD.naira(owed) : '✓', 'strong'), rule(),
+      row('ID checked', '[  ] Yes   Type: ______'), rule(),
+      sign('CHECK-IN'), rule(), sign('CHECK-OUT'), rule(),
+      h('div', { class: 'slip-foot' }, facts.CHECKIN_TIME ? h('span', { text: 'Check-in from ' + facts.CHECKIN_TIME }) : null, facts.CHECKOUT_TIME ? h('span', { text: 'Checkout by ' + facts.CHECKOUT_TIME }) : null,
+        b.bookedBy ? h('span', { text: 'Booked by ' + b.bookedBy }) : null,
+        h('span', { text: `Printed ${new Date().toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: hotel.timezone || 'Africa/Lagos' })}${me ? ' by ' + me : ''}` }),
+        h('span', { text: 'Thank you for staying with us.' })));
+  };
+  const openSlip = (b) => {
+    let width = '80';
+    try { width = localStorage.getItem('alejo_slip_width') || '80'; } catch (e) { /* private mode */ }
+    const wsel = select([['80', 'Paper 80 mm (usual receipt roll)'], ['58', 'Paper 58 mm (narrow roll)']]); wsel.value = width; wsel.setAttribute('aria-label', 'Paper width');
+    const holder = h('div', { class: 'slip-preview slip-w' + width }, slipNode(b));
+    wsel.addEventListener('change', () => { width = wsel.value; holder.className = 'slip-preview slip-w' + width; try { localStorage.setItem('alejo_slip_width', width); } catch (e) { /* private mode */ } });
+    const printIt = h('button', { class: 'btn', type: 'button', text: 'Print slip' });
+    printIt.addEventListener('click', () => {
+      // print only the slip: a copy is put at the end of the page for the print, and the paper size is set for the chosen width
+      const old = document.getElementById('slipPrint'); if (old) old.remove();
+      const page = document.getElementById('slipPage') || document.head.appendChild(h('style', { id: 'slipPage' }));
+      page.textContent = `@page { size: ${width}mm auto; margin: 2mm; }`;
+      const copy = h('div', { id: 'slipPrint', class: 'slip-w' + width }, slipNode(b));
+      document.body.append(copy);
+      const done = () => { copy.remove(); window.removeEventListener('afterprint', done); };
+      window.addEventListener('afterprint', done);
+      window.print();
+    });
+    show('Guest slip', h('p', { class: 'mhint', text: 'A small slip for the guest: their stay and what they owe, with a place to sign when they arrive and when they leave.' }),
+      h('div', { class: 'mgrid' }, field('Paper', wsel), h('span')), holder,
+      h('div', { class: 'mact' }, printIt, h('button', { class: 'btn line', type: 'button', text: 'Back to the stay', onclick: () => openStay(b.id) })));
   };
 
   /* ---------- blocked rooms ---------- */
@@ -405,6 +543,7 @@
     const b = FD.bookings.find((x) => x.id === btn.dataset.sid);
     if (!b) return;
     if (btn.dataset.act === 'manage') { openStay(b.id); return; }
+    if (btn.dataset.act === 'slip') { openSlip(b); return; }
     const out = btn.dataset.act === 'checkout';
     if (!out && btn.dataset.early && !confirm(earlyAsk(b))) return;
     const ask = out ? checkoutAsk(b) : null;
@@ -413,6 +552,13 @@
     try { const r = await A.manage.status(b.id, out ? 'checkout' : 'checkin'); say(out ? checkedOut(b, r) : checkedIn(b, r)); await A.refresh(); }
     catch (err) { say(err.message || 'That did not work.'); busy(btn, false); }
   });
+  // "Book again" on the Guests page opens New booking with that guest filled in (bookings.html?book=GUEST_ID)
+  const bookId = new URLSearchParams(location.search).get('book');
+  if (bookId) {
+    try { history.replaceState(null, '', location.pathname); } catch (e) { /* ignore */ }
+    A.guests.profile(bookId).then((r) => { if (r && r.ok) openNew({ guest: { id: r.guest.id, name: r.guest.name, phone: r.guest.phone, notes: r.guest.notes, usual_discount: r.guest.usual_discount,
+      stays: r.totals.stays, last_room_type: (r.stays[0] || {}).room_type } }); }).catch(() => {});
+  }
   if ($('#svcFilter')) $('#svcFilter').addEventListener('change', renderServices);
   window.addEventListener('alejo:data', () => { renderBlocks(); renderServices(); });
   renderBlocks();

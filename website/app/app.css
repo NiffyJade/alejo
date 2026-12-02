@@ -1087,3 +1087,71 @@ html { scroll-padding-top: calc(var(--topbar) + 12px); }             /* "See who
 /* Settings > Rooms: the same cards as Services */
 #roomList { display: grid; gap: 10px; }
 .room-sum { margin: 0 0 2px; }
+
+/* ---------- discounts, returning guests, the Guests page, Activity, and the printable guest slip ---------- */
+.mprice { margin: 0; padding: 10px 14px; border-radius: 14px; background: var(--ai-soft); color: #173f86; font-size: 13px; line-height: 19px; }
+.mprice:empty { display: none; }
+.mresults { display: grid; gap: 6px; }
+.mresults:empty { display: none; }
+.mresult { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 10px 14px; border: 0; border-radius: 14px; background: var(--raised); color: var(--text); text-align: left; cursor: pointer; min-height: 44px; }
+.mresult small { color: var(--muted); font-size: 12px; }
+@media (hover: hover) and (pointer: fine) { .mresult:hover { background: var(--active); } }
+.mchip { margin: 0; padding: 10px 14px; border-radius: 14px; background: var(--lime-soft); color: var(--lime-ink); font-size: 13px; line-height: 19px; }
+.mchip[hidden] { display: none; }
+.dc-input { display: flex; align-items: center; gap: 8px; flex: none; }
+.dc-input input { width: 110px; text-align: right; }
+
+.gs-bar { align-items: center; gap: 12px; }
+.gs-q { flex: 1 1 320px; max-width: 560px; }
+.gs-list { display: grid; gap: 8px; }
+.gs-row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 20px; background: var(--raised); }
+.gs-main { display: flex; align-items: center; flex: 1; min-width: 0; gap: 14px; padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; min-height: 44px; }
+.gs-id { display: flex; flex-direction: column; min-width: 0; }
+.gs-id b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gs-id small { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gs-stay { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid var(--rule); }
+.gs-stay small { display: block; color: var(--muted); font-size: 12px; }
+.gs-amt { text-align: right; flex: none; }
+@media (max-width: 820px) { .gs-row { flex-wrap: wrap; } .gs-row .btn { margin-left: auto; } .gs-stay { flex-direction: column; gap: 4px; } .gs-amt { text-align: left; } }
+
+.ac-filters { display: flex; flex-wrap: wrap; gap: 8px; }
+.ac-filters select { height: 40px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--raised); }
+.ac-feed-card { margin-top: 24px; }
+.er-card + .er-card.ac-feed-card { margin-top: 24px; }
+.ac-day { margin: 18px 0 4px; font: 700 13px/18px var(--font); color: var(--muted); }
+.ac-row { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; padding: 10px 0; border-top: 1px solid var(--rule); }
+.ac-row time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; padding-top: 2px; }
+.ac-row p { margin: 2px 0 0; overflow-wrap: anywhere; }
+.ac-who { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ac-row.auto .ac-who b { color: var(--muted); }
+.ac-people table { min-width: 640px; }
+.ac-prow { cursor: pointer; }
+.ac-prow:hover td, .ac-prow.on td { background: var(--lime-soft); }
+.ac-prow:focus-visible { outline: 2px solid var(--ai); outline-offset: -2px; }
+.ac-prow small { color: var(--muted); font-weight: 400; }
+
+/* the guest slip: receipt paper, 80 mm or 58 mm */
+.slip-preview { display: flex; justify-content: center; padding: 16px; border-radius: 16px; background: var(--raised); overflow-x: auto; }
+.slip { box-sizing: border-box; background: #fff; color: #000; padding: 10px; font: 12px/1.4 "Courier New", ui-monospace, monospace; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.18); }
+.slip-w80 .slip { width: 76mm; }
+.slip-w58 .slip { width: 54mm; font-size: 11px; }
+.slip-head { display: flex; flex-direction: column; text-align: center; }
+.slip-head b { font-size: 15px; text-transform: uppercase; letter-spacing: 0.02em; }
+.slip-row { display: flex; justify-content: space-between; gap: 8px; }
+.slip-row span:last-child { text-align: right; }
+.slip-row.strong { font-weight: 700; }
+.slip-rule { margin: 6px 0; border: 0; border-top: 1px dashed #000; }
+.slip-sign { padding: 2px 0 4px; }
+.slip-line { margin-top: 28px; padding-top: 2px; border-top: 1px solid #000; font-size: 10px; }
+.slip-meta { display: flex; gap: 6px; margin-top: 8px; font-size: 10px; }
+.slip-fill { flex: 1; border-bottom: 1px solid #000; }
+.slip-foot { display: flex; flex-direction: column; text-align: center; font-size: 10px; }
+#slipPrint { display: none; }
+@media print {
+  body > *:not(#slipPrint) { display: none !important; }
+  html, body { background: #fff !important; margin: 0; padding: 0; }
+  #slipPrint { display: block; }
+  #slipPrint .slip { box-shadow: none; padding: 0; margin: 0; }
+  #slipPrint.slip-w80 .slip { width: 72mm; }
+  #slipPrint.slip-w58 .slip { width: 50mm; }
+}
