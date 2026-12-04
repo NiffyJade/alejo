@@ -1,5 +1,5 @@
 /* Alejo dashboard: the loading state. Loaded in <head> on every dashboard page (not the login page).
-   Signed out, it does nothing and the page shows the public sample hotel. Signed in, it marks the page as booting before anything is
+   Signed out, it sends the visitor to the sign-in page (the page is hidden meanwhile, so no sample hotel flashes). Signed in, it marks the page as booting before anything is
    painted, so the sample names, counts and figures written into the page are never shown to a real hotel. Each block marked
    data-skel="kind:count" gets a grey outline of its real layout (cards, rows, a chart, a month) that breathes until the hotel's
    own data is on screen; nothing moves when the data lands, because the outlines have the real blocks' sizes.
@@ -11,6 +11,8 @@
   var root = document.documentElement, signed = false;
   try { signed = !!localStorage.getItem('alejo_auth'); } catch (e) { /* private mode: treat as signed out */ }
   var noop = function () {};
+  // Signed out: no dashboard page is shown, not even the sample hotel. Straight to the sign-in page.
+  if (!signed && !/\/login(\.html)?$/.test(location.pathname)) { root.style.visibility = 'hidden'; location.replace('/app/login.html'); }
   if (!signed || /\/login(\.html)?$/.test(location.pathname)) { window.AlejoBoot = { hold: function () { return noop; }, ready: noop, fill: noop, done: noop, waiting: noop }; return; }
   root.classList.add('booting');
 
