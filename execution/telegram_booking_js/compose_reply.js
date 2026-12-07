@@ -106,4 +106,4 @@ return [{ json: { chat_id: p.chat_id, intent: p.intent || null, guest_id: p.gues
   guest_name: p.guest_name || (p.from_name ? p.from_name + ' (not linked to a booking)' : 'Unknown guest'),
   question: p.question, staff_question: staffQuestion, reply, escalate, ai_answered: ai, markup, confirm_data: confirm,
   kind, category, alert_title, chase: !!p.chase, chase_id: p.chase_id || null, chase_next: p.chase_next || 0, chase_alert: !!p.chase_alert, chase_text: p.chase_text || '',
-  save_draft: !!(p.booking_flow || p.draft_changed), draft_row: row } }];
+  save_draft: !!(p.booking_flow || p.draft_changed), draft_row: row, photos: p.photos || [] } }];

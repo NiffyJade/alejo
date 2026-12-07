@@ -155,6 +155,8 @@
     '.send{border:0;border-radius:10px;background:#14152b;color:#fff;font-weight:600;padding:10px 16px;font-size:14px;cursor:pointer}.send:disabled{opacity:.5;cursor:default}' +
     '.bar{display:flex;gap:8px;padding:10px;border-top:1px solid #e3e6ef;background:#fff}.bar input{flex:1}' +
     '.foot{display:flex;justify-content:space-between;gap:8px;padding:0 12px 10px;background:#fff;font-size:12px;color:#5a5f7a}.foot button,.foot a{border:0;background:none;padding:0;color:#2447c7;font-size:12px;cursor:pointer;text-decoration:underline}' +
+    '.pics{align-self:stretch;flex:none;display:grid;grid-template-columns:1fr 1fr;gap:6px}.pics a{position:relative;display:block;aspect-ratio:4/3;border-radius:12px;overflow:hidden;background:#e3e6ef}.pics a:only-child{grid-column:1/-1}' +
+    '.pics img{display:block;width:100%;height:100%;object-fit:cover}.pics span{position:absolute;left:0;right:0;bottom:0;padding:3px 8px;background:rgba(20,21,43,.78);color:#fff;font-size:11px}' +
     ':focus-visible{outline:3px solid #2447c7;outline-offset:2px}@media(max-width:480px){.box{right:8px;left:8px;bottom:8px;width:auto;max-width:none;height:min(560px,calc(100dvh - 16px))}}';
 
   function build(hello) {
@@ -189,6 +191,15 @@
       if (!/^https:\/\//.test(url || '')) return;
       log.appendChild(el('a', { class: 'act', href: url, text: 'Book a room' })); down();
     };
+    var pictures = function (list) {                          // tap one to see it full size
+      var safe = (list || []).filter(function (p) { return p && /^https:\/\//.test(p.url || ''); }).slice(0, 10);
+      if (!safe.length) return;
+      var mixed = safe.some(function (p) { return p.name !== safe[0].name; });
+      log.appendChild(el('div', { class: 'pics' }, safe.map(function (p) {
+        return el('a', { href: p.url, target: '_blank', rel: 'noopener' }, [el('img', { src: p.url, alt: p.name || 'Photo' }), mixed ? el('span', { text: p.name }) : null]);
+      })));
+      down();
+    };
     var contactCard = function (question, kind) {
       var old = log.querySelector('.card'); if (old) old.remove();
       var name = el('input', { type: 'text', maxlength: '80', placeholder: 'Your name', 'aria-label': 'Your name', autocomplete: 'name', required: 'required' });
@@ -208,7 +219,8 @@
       log.appendChild(card); down();
     };
 
-    var greet = 'Hello, welcome to ' + hello.name + '. Ask me about rooms, prices, check-in times or anything else about your stay.';
+    var greet = 'Hello, welcome to ' + hello.name + '. Ask me about rooms, prices, check-in times or anything else about your stay.' +
+      (hello.photos ? ' You can also ask to see pictures.' : '');
     bubble('assistant', greet);
     history.forEach(function (m) { bubble(m.role, m.content); });
 
@@ -234,6 +246,7 @@
         done();
         if (!r.reply) { bubble('assistant', r.error || 'Sorry, that did not work. Please try again.'); return; }
         say('assistant', r.reply);
+        pictures(r.photos);
         if (r.book) bookLink(r.booking_url || hello.booking_url);
         if (r.ask_contact) contactCard(text, r.kind);
       }).catch(function () { done(); bubble('assistant', 'No connection. Please try again' + (hello.phone ? ', or call us on ' + hello.phone : '') + '.'); });

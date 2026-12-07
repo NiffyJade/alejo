@@ -436,8 +436,14 @@ return [{ json: { ...u, hotel: $input.first().json.hotel } }];
     w.link(style, send_text, 0)
     w.link(style, send_confirm, 1)
     w.link(style, send_phone, 2)
+    # Pictures the guest asked to see go after the words. A side branch: if it fails, the reply has already been sent.
+    wants = if_node(w, "Pictures to send?", "={{ " + CR + ".photos.length > 0 }}", "boolean", "true", (4440, 220))
+    send_pics = tg_call(w, "Send pictures", "sendPhotos", {"chat_id": CR + ".chat_id", "wanted": CR + ".photos"}, (4660, 220),
+                        onError="continueRegularOutput")
+    w.link(wants, send_pics, 0)
     for s in (send_text, send_confirm, send_phone):
         w.link(s, dsave)
+        w.link(s, wants)
     w.link(dsave, sdraft, 0)
     w.link(dsave, log, 1)
     w.link(sdraft, log)

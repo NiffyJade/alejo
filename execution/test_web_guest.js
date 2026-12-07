@@ -2,7 +2,7 @@
 const fs = require('fs'), path = require('path'), assert = require('assert');
 const src = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'web-guest', 'index.ts'), 'utf8');
 const pure = src.split('// ---- pure:start')[1].split('// ---- pure:end')[0].replace(/^[^\n]*\n/, '');
-const F = new Function(pure + '; return { knowledgeText, roomPrices, roomLabels,cleanHistory, buildMessages, parseModel, availabilityText, decide, contactFrom, bookingArgs, validStay, clip };')();
+const F = new Function(pure + '; return { knowledgeText, roomPrices, roomLabels, pictureNames, wantedPictures, cleanHistory, buildMessages, parseModel, availabilityText, decide, contactFrom, bookingArgs, validStay, clip };')();
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log('ok', name); };
 const ctx = { today: '2026-12-07', phone: '0800 111', availability: null };
@@ -46,7 +46,22 @@ test('rooms are named as the website names them', () => {
   const m = F.buildMessages({ hotelName: 'H', knowledge: '', prices: { 'Standard Room': 40000 }, labels, today: '2026-12-07', history: [], message: 'hi' });
   assert.ok(m[0].content.includes('- Garden Deluxe: ₦40,000 a night (also called Standard Room)'));
 });
-test('a plain answer is passed on',() => assert.deepStrictEqual(F.decide(model(), ctx), { reply: 'Yes we do.', ask_contact: false, kind: 'question', book: false }));
+test('pictures: only names we have, as the website names them', () => {
+  const names = F.pictureNames(['Standard Room', 'standard room', 'Pool'], { 'standard room': 'Garden Deluxe' });
+  assert.deepStrictEqual(names, ['Garden Deluxe', 'Pool']);
+  assert.deepStrictEqual(F.wantedPictures({ photos: ['pool', 'Helipad', 'POOL', 7, 'garden deluxe'] }, names), ['Pool', 'Garden Deluxe']);
+  assert.deepStrictEqual(F.wantedPictures({ photos: 'Pool' }, names), []); assert.deepStrictEqual(F.wantedPictures(null, names), []);
+  assert.ok(F.buildMessages({ hotelName: 'H', knowledge: '', prices: {}, pictures: names, today: '2026-12-07', history: [], message: 'x' })[0].content.includes('PICTURES: Garden Deluxe, Pool'));
+});
+test('pictures: sent with a short line, or said to be missing, without troubling staff', () => {
+  const some = F.decide(model({ answer: '', can_answer: false, wants_photo: true }), { ...ctx, photos: [{}], pictures: ['Pool'] });
+  assert.deepStrictEqual([some.reply, some.ask_contact], ['Here are some pictures.', false]);
+  const none = F.decide(model({ wants_photo: true, answer: 'It is lovely and blue.' }), { ...ctx, photos: [], pictures: ['Pool', 'Gym'] });
+  assert.ok(none.reply === "Sorry, I don't have a picture of that yet. I can show you: Pool, Gym." && !none.ask_contact);
+  assert.ok(F.decide(model({ wants_photo: true, notify_staff: true, kind: 'complaint' }), { ...ctx, photos: [{}] }).ask_contact);
+  assert.ok(F.decide(model({ kind: 'emergency', wants_photo: true }), { ...ctx, photos: [{}] }).reply.includes('112'));
+});
+test('a plain answer is passed on', () => assert.deepStrictEqual(F.decide(model(), ctx), { reply: 'Yes we do.', ask_contact: false, kind: 'question', book: false }));
 test('not known: no guess, ask for a number', () => {
   const r = F.decide(model({ can_answer: false, answer: 'maybe 5pm' }), ctx);
   assert.ok(r.ask_contact && !r.reply.includes('5pm') && r.reply.includes('0800 111'));

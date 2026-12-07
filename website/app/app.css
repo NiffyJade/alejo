@@ -340,6 +340,12 @@ a { color: inherit; text-decoration: none; }
 .f-gap { margin-top: 16px; }
 .p-gap { margin-top: 16px; }
 .s-top { margin-top: 8px; }
+.photo-group { margin-top: 16px; }
+.photo-group h3 { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
+.photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+.photo { position: relative; aspect-ratio: 4 / 3; border-radius: 12px; overflow: hidden; background: var(--sheet); }
+.photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.photo button { position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; border: 0; border-radius: 50%; background: rgba(20, 21, 43, .8); color: #fff; font-size: 18px; line-height: 1; cursor: pointer; }
 .grow { flex: 1; }
 
 /* ---------- sign in ---------- */

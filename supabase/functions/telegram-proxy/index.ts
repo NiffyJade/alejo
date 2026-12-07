@@ -38,12 +38,29 @@ Deno.serve(async (req) => {
   const m = tail.match(/^hotel\/([^/]+)\/([A-Za-z]+)$/);
   if (m) {
     const [, hotelId, method] = m;
-    if (req.method !== "POST" || !UUID.test(hotelId) || !METHODS.has(method)) return json({ ok: false, description: "Not allowed" }, 400);
+    if (req.method !== "POST" || !UUID.test(hotelId) || !(METHODS.has(method) || method === "sendPhotos")) return json({ ok: false, description: "Not allowed" }, 400);
     let body: Record<string, unknown>;
     try { body = await req.json(); } catch { return json({ ok: false, description: "Send JSON" }, 400); }
     const token = await tokenOf(hotelId.toLowerCase());
     if (!token) return json({ ok: false, description: "This hotel has no Telegram bot configured" }, 404);
-    if (typeof body.reply_markup === "string") {       // n8n can only build strings; Telegram wants an object in a JSON body
+    // Not a Telegram method: "send this chat this hotel's pictures of these things". The caller names what; the database picks
+    // the files, so only the hotel's own listed pictures can ever be sent.
+    if (method === "sendPhotos") {
+      const wanted = (Array.isArray(body.wanted) ? body.wanted : []).slice(0, 40).map((x) => String(x).slice(0, 60));
+      const { data, error } = await db.rpc("pick_photos", { p_hotel: hotelId.toLowerCase(), p_wanted: wanted });
+      if (error) { console.error("pick_photos", error.message); return json({ ok: false, description: "Could not read the pictures" }, 502); }
+      if (!data?.length) return json({ ok: true, result: [] }, 200);
+      const media = data.map((r: { subject: string; path: string }, i: number) => ({
+        type: "photo", media: `${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/hotel-photos/${r.path}`,
+        ...(i === 0 || data[i - 1].subject !== r.subject ? { caption: r.subject } : {}),      // name each thing once
+      }));
+      const one = media.length === 1;                                                         // an album needs at least two
+      return await fetch(`https://api.telegram.org/bot${token}/${one ? "sendPhoto" : "sendMediaGroup"}`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify(one ? { chat_id: body.chat_id, photo: media[0].media, caption: media[0].caption } : { chat_id: body.chat_id, media }),
+      });
+    }
+    if (typeof body.reply_markup === "string") {      // n8n can only build strings; Telegram wants an object in a JSON body
       try { body.reply_markup = JSON.parse(body.reply_markup); } catch { delete body.reply_markup; }
     }
     return await fetch(`https://api.telegram.org/bot${token}/${method}`, {

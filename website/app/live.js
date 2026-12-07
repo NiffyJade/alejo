@@ -334,6 +334,23 @@
         p_description: a.description || null, p_active: a.active !== false }),
       remove: (name) => call('manager_remove_room_type', { p_hotel: HOTEL.id, p_name: name }),
     },
+    photos: {                                                      // Settings > Photos (sql/041): only a manager or the owner can add or remove
+      list: () => rest(hq('hotel_photos?select=id,subject,path&order=subject,created_at')),
+      url: (path) => SB + '/storage/v1/object/public/hotel-photos/' + path,
+      add: async (subject, blob) => {
+        const path = HOTEL.id + '/' + (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2)) + '.jpg';
+        const file = async (method, body) => fetch(SB + '/storage/v1/object/hotel-photos/' + path, { method, body, headers: { apikey: ANON, authorization: 'Bearer ' + await token(), ...(body ? { 'content-type': 'image/jpeg' } : {}) } });
+        const up = await file('POST', blob);
+        if (!up.ok) throw new Error(up.status === 400 || up.status === 403 ? 'The picture was not accepted. Only a manager can add pictures.' : 'Could not send the picture. Try again.');
+        try { await rest('hotel_photos', { method: 'POST', headers: { prefer: 'return=minimal' }, body: JSON.stringify({ hotel_id: HOTEL.id, subject, path }) }); }
+        catch (e) { await file('DELETE').catch(() => {}); throw e; }        // never leave a file that nothing lists
+      },
+      remove: async (photo) => {
+        const r = await rest(hq('hotel_photos?id=eq.' + encodeURIComponent(photo.id)), { method: 'DELETE', headers: { prefer: 'return=representation' } });
+        if (!r || !r.length) throw new Error('Only a manager can remove pictures.');
+        await fetch(SB + '/storage/v1/object/hotel-photos/' + photo.path, { method: 'DELETE', headers: { apikey: ANON, authorization: 'Bearer ' + await token() } }).catch(() => {});
+      },
+    },
     services: {                                                    // the Settings screen: only a manager's changes get through (row-level security says so)
       save: async (a) => {
         const body = { name: a.name, price: a.price, unit: a.unit, exclusive: !!a.exclusive, active: a.active !== false, notes: a.notes || null, sort: a.sort || 0 };

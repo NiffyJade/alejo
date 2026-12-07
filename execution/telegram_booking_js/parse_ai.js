@@ -59,8 +59,21 @@ if (chase) {
     chase_text: `🔔 Guest is chasing (open ${mins} min, chased ${n}x)\nGuest: ${ctx.guest_name || ctx.from_name || 'Unknown'}${ctx.room ? ' (Room ' + ctx.room + ')' : ''}\nItem: ${it.kind === 'question' ? '' : (it.category ? it.category + ' ' : '') + it.kind + ': '}"${it.question}"\nThey wrote: "${ctx.text}"\nOwner: ${it.assigned_to || 'nobody has taken it yet'}` };
   escalate = true;
 }
-return [{ json: { ...ctx, ...chaseInfo, intent, lang,
+// Pictures: the model only names what the guest wants to see (from the hotel's own list); the database picks the files.
+const have = new Map((ctx.photos || []).map(x => [String(x).toLowerCase(), x]));
+const showing = !chase && kind !== 'emergency';
+const photos = showing ? [...new Set((Array.isArray(p.photos) ? p.photos : []).map(x => have.get(String(x).trim().toLowerCase())).filter(Boolean))].slice(0, 40) : [];
+let pictureReply = '';
+if (showing && have.size && (p.wants_photo === true || photos.length) && p.notify_staff !== true) {
+  const list = [...have.values()].slice(0, 20).join(', ');
+  pictureReply = photos.length
+    ? ((typeof p.answer === 'string' && p.answer.trim()) || (pidgin ? 'See am here o.' : 'Here you go.'))
+    : (pidgin ? `Sorry o, I never get picture of that one. I fit show you: ${list}.` : `Sorry, I don't have a picture of that yet. I can show you: ${list}.`);
+  escalate = false; kind = 'question'; category = null;
+  if (intent === 'other') intent = 'info';
+}
+return [{ json: { ...ctx, ...chaseInfo, intent, lang, photos,
   check_in: s(p.check_in), check_out: s(p.check_out), room_type_said: s(p.room_type), name_said: s(p.guest_name), phone_said: s(p.phone),
   service_said: s(p.service), service_date: s(p.service_date), service_end: s(p.service_end), service_qty: Number.isInteger(p.service_qty) ? p.service_qty : 0, wants_to_book: p.wants_to_book === true,
-  question: ctx.text || '(shared their phone number)', reply: chase ? chaseInfo.chase_reply : useAnswer ? p.answer.trim() : holding, info_answer: chase ? '' : extra,
-  escalate, ai_answered: chase ? false : useAnswer, kind: chase ? 'question' : kind, category: chase ? null : category } }];
+  question: ctx.text || '(shared their phone number)', reply: chase ? chaseInfo.chase_reply : pictureReply || (useAnswer ? p.answer.trim() : holding), info_answer: chase || pictureReply ? '' : extra,
+  escalate, ai_answered: chase ? false : (useAnswer || !!pictureReply), kind: chase ? 'question' : kind, category: chase ? null : category } }];
