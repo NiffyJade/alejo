@@ -829,6 +829,21 @@ return $input.all().filter(i => i.json.id).map(i => ({{ json: {{ booking_id: i.j
     w.chain(ctx, qk, ck, tk)
     w.link(tk, mk, 0)
 
+    # L: website bank transfers and online payments with no money recorded (sql/042). Daytime only, so that staff can check: first after 3 hours,
+    # then once a day, three times in all. Marked only after Telegram took the message. Nothing is cancelled.
+    gl = if_node(w, "Payment reminder time? (08:00 to 20:59)", "={{ $json.hour >= 8 && $json.hour <= 20 }}", "boolean", "true", (900, 3600))
+    ql = http(w, "Bank transfers not recorded", "POST", "=" + SB + "/rpc/bank_transfer_due", (1120, 3600), body="={{ JSON.stringify({}) }}", always=True)
+    cl = code(w, "Compose payment reminder", booking_js("bank_compose.js"), (1340, 3600))
+    # plain text, and no link preview: the receipt stays a link instead of showing in the group
+    tl = tg_call(w, "Remind staff (bank transfer)", "sendMessage",
+                 {"chat_id": chat_js(w, STAFF), "text": "$json.text", "disable_web_page_preview": "true"}, (1560, 3600), onError="continueErrorOutput")
+    ml = http(w, "Mark payment reminder sent", "POST", "=" + SB + "/rpc/bank_transfer_mark", (1780, 3600),
+              body="={{ JSON.stringify({ p_refs: $('Compose payment reminder').first().json.refs }) }}")
+    w.chain(ctx, gl)
+    w.link(gl, ql, 0)
+    w.chain(ql, cl, tl)
+    w.link(tl, ml, 0)
+
     # D: service recovery, part 1. A request, complaint or emergency that is still open goes back to the staff group:
     # every 30 minutes (every 10 for an emergency), at most 3 times, and the last one says to tell the duty manager.
     qd = http(w, "Open service items", "GET",
