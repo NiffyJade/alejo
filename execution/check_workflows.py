@@ -23,7 +23,7 @@ b = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(b)
 
 b.workflow_id = lambda name: "DRY-RUN-ID"          # the real lookup asks n8n; a dry run must not depend on what is already published
-TRIGGERS = ("webhook", "scheduleTrigger", "executeWorkflowTrigger", "telegramTrigger")
+TRIGGERS = ("webhook", "scheduleTrigger", "executeWorkflowTrigger", "telegramTrigger", "errorTrigger")
 problems = []
 
 
@@ -52,7 +52,7 @@ def walk(v):
 
 
 node_bin = shutil.which("node")
-builds = (b.typing_keepalive, b.telegram_bot, b.scheduler, b.scheduler_parent, b.booking_created, b.vapi_tools, b.demo_alert, b.dashboard_reply, b.typing_signal)
+builds = (b.error_alert, b.typing_keepalive, b.telegram_bot, b.scheduler, b.scheduler_parent, b.booking_created, b.vapi_tools, b.demo_alert, b.dashboard_reply, b.typing_signal)
 for build in builds:
     w = build()
     b.audit(w)                                                        # exits with a message if a call is unscoped

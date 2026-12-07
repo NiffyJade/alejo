@@ -12,7 +12,8 @@ if (r.ok === true && r.booking_id) {
   return [{ json: { text: tr(lang, 'booked', r.ref, r.room_type, fmt(r.check_in), fmt(r.check_out), n, total),
     staff: `📱 New Telegram booking\nRef: ${r.ref}\nGuest: ${r.guest_name}${r.guest_phone ? ' (' + r.guest_phone + ')' : ''}\n${r.room_type}, ${r.check_in} to ${r.check_out} (${n} night${n === 1 ? '' : 's'})` } }];
 }
+if (r.reason === 'handled') return [{ json: { text: tr(lang, 'handled'), staff: '' } }];        // a second tap on Confirm
 if (r.reason === 'sold_out') return [{ json: { text: tr(lang, 'sold_out', r.room_type), staff: '' } }];
-if (['dates', 'room_type', 'name', 'limit'].includes(r.reason)) return [{ json: { text: tr(lang, r.reason), staff: '' } }];
+if (['dates', 'room_type', 'name', 'limit', 'changed'].includes(r.reason)) return [{ json: { text: tr(lang, r.reason), staff: '' } }];
 return [{ json: { text: tr(lang, 'failed'),
   staff: `⚠️ Telegram booking FAILED to save\nChat: ${c.chat_id}\nPlease contact the guest. Their details are in the booking_drafts table.` } }];

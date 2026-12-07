@@ -24,6 +24,8 @@ CRED_FILE = ROOT / ".tmp" / "n8n_credentials.json"
 
 SB = "https://uavlejanscnsvjdxfslh.supabase.co/rest/v1"
 COHERE_MODEL = "command-a-plus-05-2026"
+SLACK_CRED = {"slackApi": {"id": "XO5dLAP11j7wWdRh", "name": "Slack account"}}
+ERROR_ALERT = "Hotel Guest Journey - Error Alert"
 SUFFIX = os.environ.get("WF_SUFFIX", "")      # build a parallel copy next to the live workflows (names and webhook paths get this suffix)
 
 
@@ -98,6 +100,7 @@ class WF:
         self.name, self.nodes, self.conns = name + SUFFIX, [], {}
         self.hx = hx          # JavaScript expression that gives the hotel ({ id, name, timezone, staff_chat_id, bot_username }) of this run
         self.fast = False      # latency-sensitive workflows (guest chat, phone) do not save execution state after every node
+        self.error_wf = None   # id of the workflow n8n runs when a run of this one fails
 
     def add(self, name, type_, params, pos, ver=1, creds=None, **extra):
         n = {"id": str(uuid.uuid4()), "name": name, "type": type_, "typeVersion": ver,
@@ -119,8 +122,10 @@ class WF:
             self.link(a, b)
 
     def body(self):
-        return {"name": self.name, "nodes": self.nodes, "connections": self.conns,
-                "settings": {"executionOrder": "v1", "saveDataSuccessExecution": "all", "saveExecutionProgress": not self.fast}}
+        settings = {"executionOrder": "v1", "saveDataSuccessExecution": "all", "saveExecutionProgress": not self.fast}
+        if self.error_wf:
+            settings["errorWorkflow"] = self.error_wf
+        return {"name": self.name, "nodes": self.nodes, "connections": self.conns, "settings": settings}
 
 
 def code(w, name, js, pos):
@@ -297,6 +302,7 @@ def audit(w):
 def telegram_bot():
     w = WF("Hotel Guest Journey - Telegram Bot", hx="$('Classify').first().json.hotel")
     w.fast = True
+    w.error_wf = workflow_id(ERROR_ALERT)          # any failed run is reported (build the alert workflow first)
     # ONE address serves every hotel's bot. Telegram sends each bot's own secret in a header (set when the bot's webhook is registered by
     # hotel_admin.py), so the secret both authenticates the update and says which hotel it is for. Unknown secret = ignored.
     hook = w.add("Telegram webhook", "n8n-nodes-base.webhook",
@@ -357,7 +363,21 @@ return [{ json: { ...u, hotel: $input.first().json.hotel } }];
     # "Compose reply" are plain code, and availability always comes from the live room_availability function.
     CR = "$('Compose reply').first().json"
     ctx = http(w, "Load context", "POST", "=" + SB + "/rpc/bot_context", (700, 0),
-               body="={{ JSON.stringify({ p_chat_id: $('Classify').first().json.chat_id }) }}", always=True)
+               body="={{ JSON.stringify({ p_chat_id: $('Classify').first().json.chat_id }) }}", onError="continueErrorOutput")
+    # If the guest's data cannot be loaded they are told so instead of hearing nothing, and the run is then failed on purpose so
+    # that the error alert reports it.
+    cerr = code(w, "Context error", """
+const e = ($input.first().json || {}).error;
+return [{ json: { message: String((e && e.message) || e || 'unknown error').slice(0, 300) } }];
+""", (920, 180))
+    trouble = tg_send(w, "Send trouble reply", "={{ $('Classify').first().json.chat_id }}",
+                      "Sorry, I'm having a technical problem and could not handle your message. Please try again in a few minutes, "
+                      "or contact the front desk if it is urgent. If anyone is in danger, call 112.", (1140, 180), menu=True,
+                      onError="continueRegularOutput")
+    fail = w.add("Fail: context not loaded", "n8n-nodes-base.stopAndError",
+                 {"errorMessage": "={{ 'Load context failed: ' + $('Context error').first().json.message }}"}, (1360, 180), ver=1)
+    w.link(ctx, cerr, 1)
+    w.chain(cerr, trouble, fail)
     bp = code(w, "Build prompt", booking_js("build_prompt.js"), (2020, -60))
     llm = w.add("Ask Cohere", "n8n-nodes-base.httpRequest", {
         "method": "POST", "url": "https://api.cohere.com/v2/chat",
@@ -582,7 +602,7 @@ return [{ json: { ...u, hotel: $input.first().json.hotel } }];
                                           "conditions": [cond("={{ $json.mode }}", "string", "equals", m)], "combinator": "and"},
                            "renameOutput": True, "outputKey": m})
     mode = w.add("Booking action", "n8n-nodes-base.switch", {"rules": {"values": mode_rules}, "options": {}}, (1360, 1500), ver=3.4)
-    brpc = http(w, "Book room", "POST", "=" + SB + "/rpc/telegram_book_room", (1580, 1400),
+    brpc = http(w, "Book room", "POST", "=" + SB + "/rpc/telegram_confirm_booking", (1580, 1400),
                 body="={{ JSON.stringify($json.body) }}", always=True, onError="continueRegularOutput")
     bres = code(w, "Booking result", booking_js("booking_result.js"), (1800, 1400))
     bsend = tg_send(w, "Send booking result", "={{ $('Classify').first().json.chat_id }}", "={{ $('Booking result').first().json.text }}", (2020, 1400), menu=True)
@@ -1345,6 +1365,25 @@ def typing_keepalive():
     return w
 
 
+# ============================================================ 9. Error alert
+def error_alert():
+    """n8n runs this when a run of a workflow that names it (settings.errorWorkflow) fails. It posts to Slack, which does not depend
+    on the database or the Telegram relay, so it still gets through when those are what broke."""
+    w = WF(ERROR_ALERT)
+    channel = ENV.get("SLACK_ALERT_CHANNEL_ID") or ENV.get("SLACK_OUTREACH_CHANNEL_ID")
+    if not channel:
+        sys.exit("set SLACK_ALERT_CHANNEL_ID in .env: without a channel a failure would be reported to nobody")
+    trig = w.add("Error Trigger", "n8n-nodes-base.errorTrigger", {}, (0, 200), ver=1)
+    comp = code(w, "Compose alert", booking_js("error_alert.js").replace("__CHANNEL__", channel), (240, 200))
+    post = w.add("Post to Slack", "n8n-nodes-base.slack", {
+        "authentication": "accessToken", "resource": "message", "operation": "post", "select": "channel",
+        "channelId": {"__rl": True, "value": "={{ $json.channel }}", "mode": "id"}, "messageType": "text",
+        "text": "={{ $json.text }}", "otherOptions": {"includeLinkToWorkflow": False}},
+        (480, 200), ver=2.2, creds=SLACK_CRED, retryOnFail=True, maxTries=3, waitBetweenTries=2000)
+    w.chain(trig, comp, post)
+    return w
+
+
 def upsert(w):
     audit(w)
     existing = {x["name"]: x["id"] for x in api("GET", "/workflows?limit=250")["data"]}
@@ -1360,9 +1399,9 @@ def upsert(w):
 
 if __name__ == "__main__":
     ids = {}
-    ONLY = {"--only-keepalive": (typing_keepalive,), "--only-telegram": (telegram_bot,), "--only-vapi": (vapi_tools,), "--only-demo-alert": (demo_alert,), "--only-dashboard-reply": (dashboard_reply,), "--only-typing": (typing_signal,), "--only-scheduler": (scheduler, scheduler_parent), "--only-booking": (booking_created,)}
+    ONLY = {"--only-error-alert": (error_alert,), "--only-keepalive": (typing_keepalive,), "--only-telegram": (telegram_bot,), "--only-vapi": (vapi_tools,), "--only-demo-alert": (demo_alert,), "--only-dashboard-reply": (dashboard_reply,), "--only-typing": (typing_signal,), "--only-scheduler": (scheduler, scheduler_parent), "--only-booking": (booking_created,)}
     picked = [b for flag, b in ONLY.items() if flag in sys.argv]
-    builds = picked[0] if picked else (typing_keepalive, telegram_bot, scheduler, scheduler_parent, booking_created, vapi_tools, demo_alert, dashboard_reply, typing_signal)
+    builds = picked[0] if picked else (error_alert, typing_keepalive, telegram_bot, scheduler, scheduler_parent, booking_created, vapi_tools, demo_alert, dashboard_reply, typing_signal)
     for build in builds:
         wf = build()
         ids[wf.name] = upsert(wf)
