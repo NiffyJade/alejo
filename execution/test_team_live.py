@@ -86,9 +86,31 @@ def main():
     # ---- who may call it
     st, out = http("POST", f"{URL}/functions/v1/staff-team", {"action": "list", "hotel_id": h1}, {"apikey": ANON, "authorization": "Bearer " + ANON})
     check("the public key is refused (401)", st == 401, (st, out))
-    for who in ("staff", "mgr"):
-        st, out = team(tok[who], "list", h1)
-        check(f"a {who} account cannot open the team ({st})", st == 403, (st, out))
+    st, out = team(tok["staff"], "list", h1)
+    check(f"a staff account cannot open the team ({st})", st == 403, (st, out))
+    st, out = team(tok["mgr"], "list", h1)
+    check("a manager sees the team of their hotel", st == 200 and len(out["team"]) == 4 and out["your_role"] == "manager", (st, out))
+    st, out = team(tok["mgr"], "list", h2)
+    check("...but not another hotel's (403)", st == 403, (st, out))
+
+    # ---- a manager looks after front-desk staff only
+    hire = EM("hire"); made_emails.append(hire)
+    st, out = team(tok["mgr"], "add", h1, name="Desk Hire", email=hire, role="staff")
+    hp = out.get("password") if isinstance(out, dict) else None
+    check("a manager can add a staff member, who can sign in", st == 200 and hp and bool(sign_in(hire, hp)), (st, out))
+    for role in ("manager", "owner"):
+        st, out = team(tok["mgr"], "add", h1, name="Climb", email=EM("climb"), role=role)
+        check(f"a manager cannot add a {role} (403), and no login is made", st == 403 and not login_exists(EM("climb")), (st, out))
+    st, out = team(tok["mgr"], "reset_password", h1, email=hire)
+    check("a manager can reset a staff password", st == 200 and out.get("password") and out["password"] != hp, (st, out))
+    st, out = team(tok["mgr"], "reset_password", h1, email=EM("owner"))
+    check("a manager cannot reset the owner's password (403)", st == 403 and bool(sign_in(EM("owner"), pw["owner"])), (st, out))
+    st, out = team(tok["mgr"], "remove", h1, email=EM("owner"))
+    check("a manager cannot remove the owner (403)", st == 403 and bool(sa.run_sql(f"select 1 from staff_users where hotel_id = '{h1}' and email = '{EM('owner')}'")), (st, out))
+    st, out = team(tok["mgr"], "remove", h1, email=hire)
+    check("a manager can remove a staff member, whose login stops existing", st == 200 and not sa.run_sql(f"select 1 from staff_users where hotel_id = '{h1}' and email = '{hire}'") and not login_exists(hire), (st, out))
+    rows = sa.run_sql(f"select actor, summary from activity_log where hotel_id = '{h1}' and object_id = '{hire}' order by id")
+    check("the activity log names the manager for the add, the reset and the removal", [r["actor"] for r in rows] == [EM("mgr")] * 3, rows)
     st, out = team(tok["owner"], "list", h1)
     check("the owner sees the team of their hotel (4 people, with roles)", st == 200 and len(out["team"]) == 4 and {t["role"] for t in out["team"]} == {"owner", "manager", "staff"} and out["you"] == EM("owner"), (st, out))
     for hid, label in ((h2, "another hotel"), (bright, "BrightSide")):
@@ -155,8 +177,6 @@ def main():
           and bool(sa.run_sql(f"select 1 from staff_users where hotel_id = '{h2}' and email = '{EM('both')}'")) and bool(sign_in(EM("both"), pw["both"])), (st, out))
     st, out = team(tok["owner"], "remove", h1, email="nobody@example.invalid")
     check("removing someone who is not on the team is refused (404)", st == 404, (st, out))
-    st, out = team(tok["mgr"], "remove", h1, email=EM("staff"))
-    check("a manager cannot remove anyone (403)", st == 403 and bool(sa.run_sql(f"select 1 from staff_users where hotel_id = '{h1}' and email = '{EM('staff')}'")), (st, out))
 
 
 def cleanup():
@@ -164,7 +184,10 @@ def cleanup():
     for u in out.get("users", []):
         if u["email"].lower().startswith(TAG + "-") or u["email"].lower() in made_emails:
             sa.auth_admin("DELETE", f"/users/{u['id']}")
-    sa.run_sql(f"delete from hotels where slug like '{TAG}-%'")                       # their staff rows go with them
+    mine = f"(select id from hotels where slug like '{TAG}-%')"
+    sa.run_sql(f"delete from staff_users where hotel_id in {mine}")                   # first, so the team log is not written for a hotel that is going
+    sa.run_sql(f"delete from activity_log where hotel_id in {mine}")
+    sa.run_sql(f"delete from hotels where slug like '{TAG}-%'")
     left = sa.run_sql(f"select (select count(*) from hotels where slug like '{TAG}-%') + (select count(*) from staff_users where email like '{TAG}-%') as n")[0]["n"]
     st, out = sa.auth_admin("GET", "/users?per_page=1000")
     logins = sum(1 for u in out.get("users", []) if u["email"].lower().startswith(TAG + "-"))

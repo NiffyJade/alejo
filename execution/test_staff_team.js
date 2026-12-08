@@ -12,11 +12,30 @@ const d = (o) => decide({ team, caller: owner, ...o });
 let n = 0; const ok = (name, fn) => { fn(); n++; console.log('ok -', name); };
 const refused = (r, status, re) => { assert(r.error, 'should be refused'); assert.strictEqual(r.status, status); if (re) assert(re.test(r.error), r.error); };
 
-ok('only an owner or Alejo\'s admin may manage the team', () => {
-  for (const role of ['staff', 'manager', null, undefined, 'anything'])
+ok('only a manager, the owner or Alejo\'s admin may open the team', () => {
+  for (const role of ['staff', null, undefined, 'anything'])
     for (const action of ['list', 'add', 'set_role', 'remove', 'reset_password'])
       refused(decide({ action, team, caller: role ? { email: 'x@h.com', role } : null, target: t('desk@h.com'), role: 'staff' }), 403, /owner/i);
   assert(d({ action: 'list' }).ok); assert(decide({ action: 'list', team, caller: admin }).ok);
+});
+const mgr = { email: 'mgr@h.com', role: 'manager' };
+const m = (o) => decide({ team: [...team, { email: 'mgr2@h.com', role: 'manager' }], caller: mgr, ...o });
+ok('a manager can add, remove and reset front-desk staff', () => {
+  assert(m({ action: 'list' }).ok);
+  assert(m({ action: 'add', target: t('new@h.com'), role: 'staff' }).ok);
+  assert(m({ action: 'remove', target: t('desk@h.com') }).ok);
+  assert(m({ action: 'reset_password', target: t('desk@h.com') }).ok);
+});
+ok('a manager cannot make or touch a manager or an owner, or change any role', () => {
+  for (const role of ['manager', 'owner']) refused(m({ action: 'add', target: t('new@h.com'), role }), 403, /staff only/);
+  for (const who of ['owner@h.com', 'mgr2@h.com', 'mgr@h.com'])
+    for (const action of ['remove', 'reset_password']) refused(m({ action, target: t(who) }), 403, /only remove or reset staff/);
+  for (const role of ['staff', 'manager', 'owner']) refused(m({ action: 'set_role', target: t('desk@h.com'), role }), 403, /change a role/);
+});
+ok('the other limits still hold for a manager', () => {
+  refused(m({ action: 'reset_password', target: t('desk@h.com', { otherHotels: 1 }) }), 403, /another hotel/);
+  refused(m({ action: 'remove', target: t('desk@h.com', { isAdmin: true }) }), 403, /Alejo's own team/);
+  refused(m({ action: 'remove', target: t('nobody@h.com') }), 404);
 });
 ok('adding: valid email, a real role, and not already on the team', () => {
   assert(d({ action: 'add', target: t('new@h.com'), role: 'staff' }).ok && d({ action: 'add', target: t('new@h.com'), role: 'manager' }).ok && d({ action: 'add', target: t('new@h.com'), role: 'owner' }).ok);

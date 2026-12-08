@@ -299,7 +299,7 @@
 
   /* ---------- the public object app.js uses ---------- */
   const RANK = { staff: 1, manager: 2, owner: 3, admin: 4 };
-  const NEEDS = { enquiries: 'manager', ratings: 'manager', facts: 'manager', settings: 'manager', team: 'owner', earnings: 'owner', hotels: 'admin', activity: 'manager' };   // each restricted page and the lowest role that may open it
+  const NEEDS = { enquiries: 'manager', ratings: 'manager', facts: 'manager', settings: 'manager', team: 'manager', earnings: 'owner', hotels: 'admin', activity: 'manager' };   // each restricted page and the lowest role that may open it
   // Earnings: the owner, or a manager once the owner has switched it on for managers (the database checks the same rule: can_see_earnings)
   const seesEarnings = async () => Alejo.can('owner') || (Alejo.can('manager') && (await rest('rpc/can_see_earnings', { method: 'POST', body: JSON.stringify({ p_hotel: HOTEL.id }) }).catch(() => false)) === true);
   const Alejo = {
@@ -369,7 +369,7 @@
         if (!r || !r.length) throw new Error('Only a manager can delete services.');
       },
     },
-    team: async (action, a) => {                                    // the owner's Team screen (edge function staff-team; it checks the caller is this hotel's owner)
+    team: async (action, a) => {                                    // the Team screen (edge function staff-team; it checks what the caller's role may do at this hotel)
       const t = await token();
       const r = await fetch(SB + '/functions/v1/staff-team', { method: 'POST', headers: { apikey: ANON, authorization: 'Bearer ' + t, 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ action, hotel_id: HOTEL.id }, a || {})) });
       const j = await r.json().catch(() => ({}));
@@ -477,7 +477,7 @@
       }
       document.querySelectorAll('.nav a').forEach((a) => {          // links to pages this role cannot open leave the menu
         const m = (a.getAttribute('href') || '').match(/\/(enquiries|ratings|knowledge|settings|team|earnings|hotels|activity)\.html/);
-        if (m && (m[1] === 'earnings' ? !Alejo.seeEarnings : m[1] === 'hotels' ? !Alejo.can('admin') : !Alejo.can(m[1] === 'team' ? 'owner' : 'manager'))) a.remove();
+        if (m && (m[1] === 'earnings' ? !Alejo.seeEarnings : m[1] === 'hotels' ? !Alejo.can('admin') : !Alejo.can('manager'))) a.remove();
       });
       const nav = document.querySelector('.nav');
       if (nav && Alejo.can('admin') && !nav.querySelector('a[href="/app/hotels.html"]')) {   // Alejo's admins get every hotel's switch, under its own heading

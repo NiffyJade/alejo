@@ -1,10 +1,11 @@
 // @ts-nocheck (the block between the pure:start and pure:end markers is plain JavaScript so Node can test it: execution/test_staff_team.js)
-// The owner's Team screen: list the hotel's team, add a person, change a role, remove a person, reset a password.
-// Flow: dashboard -> this function (checks the caller's token, and that the caller is the OWNER of that hotel or Alejo's admin) -> staff_users
+// The Team screen: list the hotel's team, add a person, change a role, remove a person, reset a password.
+// The owner (and Alejo's admin) manage everyone. A manager adds and removes front-desk STAFF and resets their passwords, nothing more.
+// Flow: dashboard -> this function (checks the caller's token and their role AT THAT HOTEL) -> staff_users
 // and the login (Supabase auth admin API, which only the service role may use). Nothing here is reachable from the browser's own database access.
 // New and reset logins get a one-time password that the owner hands over; the account is flagged so the person MUST choose their own
 // password the first time they sign in (so the owner never keeps a working password, and cannot reach another hotel the person joins later).
-// Deployed with verify_jwt=true, but the anon key is also a valid JWT, so the owner check below is what really gates access.
+// Deployed with verify_jwt=true, but the anon key is also a valid JWT, so the role check below is what really gates access.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
@@ -24,21 +25,25 @@ const EMAIL = /^[^\s@'"<>,;]+@[^\s@'"<>,;]+\.[^\s@'"<>,;]+$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const no = (error, status) => ({ error, status });
 
-// May this caller do this? caller = { email, role } (role 'owner' or 'admin' at THIS hotel), team = every staff row of the hotel,
+// May this caller do this? caller = { email, role } (their role at THIS hotel, or 'admin'), team = every staff row of the hotel,
 // target = { email, isAdmin (a platform admin), otherHotels (how many OTHER hotels they work at) }, role = the role being given.
 function decide(a) {
-  if (!a.caller || (a.caller.role !== "owner" && a.caller.role !== "admin")) return no("Only the hotel's owner can manage the team.", 403);
+  if (!a.caller || !["manager", "owner", "admin"].includes(a.caller.role)) return no("Only a manager or the hotel's owner can manage the team.", 403);
+  const manager = a.caller.role === "manager";
   if (a.action === "list") return { ok: true };
   const email = a.target && a.target.email, onTeam = (a.team || []).find((t) => t.email === email);
   const self = email === a.caller.email, owners = (a.team || []).filter((t) => t.role === "owner").length;
   if (a.action === "add") {
     if (!EMAIL.test(email || "") || email.length > 120) return no("Enter a valid email address.", 400);
     if (!ROLES.includes(a.role)) return no("Choose staff, manager or owner.", 400);
+    if (manager && a.role !== "staff") return no("A manager can add staff only. Ask the owner to add a manager or an owner.", 403);
     if (onTeam) return no("That person is already on the team.", 409);
     return { ok: true };
   }
   if (!onTeam) return no("That person is not on this hotel's team.", 404);
   if (a.target.isAdmin && a.caller.role !== "admin") return no("That account belongs to Alejo's own team and cannot be changed here.", 403);
+  if (manager && a.action === "set_role") return no("Only the hotel's owner can change a role.", 403);
+  if (manager && onTeam.role !== "staff") return no("A manager can only remove or reset staff. Ask the owner.", 403);
   if (a.action === "set_role") {
     if (!ROLES.includes(a.role)) return no("Choose staff, manager or owner.", 400);
     if (self) return no("You cannot change your own role.", 400);
@@ -71,6 +76,12 @@ async function roleAt(email: string, hotelId: string): Promise<string | null> {
     db.from("platform_admins").select("email").eq("email", email).maybeSingle(),
   ]);
   return admin ? "admin" : (row ? row.role : null);
+}
+// The database's own team log (sql/038) cannot see who called this function, so the caller's email is filled in here.
+async function signLog(hotelId: string, email: string, caller: string) {
+  const { error } = await db.from("activity_log").update({ actor: caller }).eq("hotel_id", hotelId).eq("object_type", "team")
+    .ilike("object_id", likeEsc(email)).is("actor", null).gte("at", new Date(Date.now() - 60_000).toISOString());
+  if (error) console.error("team: could not sign the log", error.message);
 }
 async function findLogin(email: string) {                    // the login (auth user) with this email, if any
   for (let page = 1; page <= 10; page++) {
@@ -131,12 +142,14 @@ Deno.serve(async (req) => {
       }                                                      // an existing login keeps its own password: the owner is never given it
       const { error } = await db.from("staff_users").insert({ hotel_id: hotelId, email, name, role });
       if (error) return json({ error: "Could not add the person." }, 400, origin);
+      await signLog(hotelId, email, caller);
       console.log("team: added", email, role, "to", hotelId, "by", caller);
       return json({ ok: true, password, existing_login: !!existing }, 200, origin);
     }
     if (action === "set_role") {
       const { error } = await db.from("staff_users").update({ role }).eq("hotel_id", hotelId).ilike("email", likeEsc(email));
       if (error) return json({ error: "Could not change the role." }, 400, origin);
+      await signLog(hotelId, email, caller);
       console.log("team: role of", email, "->", role, "at", hotelId, "by", caller);
       return json({ ok: true }, 200, origin);
     }
@@ -148,6 +161,7 @@ Deno.serve(async (req) => {
         const login = await findLogin(email);
         if (login) await db.auth.admin.deleteUser(login.id);
       }
+      await signLog(hotelId, email, caller);
       console.log("team: removed", email, "from", hotelId, "by", caller);
       return json({ ok: true }, 200, origin);
     }
@@ -157,6 +171,8 @@ Deno.serve(async (req) => {
       const password = newPassword();
       const { error } = await db.auth.admin.updateUserById(login.id, { password, user_metadata: { ...(login.user_metadata ?? {}), must_change_password: true } });
       if (error) return json({ error: "Could not reset the password." }, 400, origin);
+      const who = lowered.find((t) => t.email === email)?.name || email;      // the table has no trigger for a password, so it is logged here
+      await db.from("activity_log").insert({ hotel_id: hotelId, actor: caller, action: "team_changed", object_type: "team", object_id: email, summary: "Reset the password of " + who });
       console.log("team: password reset for", email, "at", hotelId, "by", caller);
       return json({ ok: true, password }, 200, origin);
     }

@@ -1,6 +1,6 @@
-/* Alejo dashboard: Team. The hotel's owner adds people, changes their role, resets a password or removes them.
-   Everything goes through the staff-team edge function (it checks the caller is THIS hotel's owner, or Alejo's admin); the browser itself
-   cannot create logins. A new or reset login gets a one-time password shown here once: the person must choose their own at first sign-in. */
+/* Alejo dashboard: Team. The owner adds people, changes their role, resets a password or removes them. A manager adds and removes
+   front-desk staff and resets their passwords. Everything goes through the staff-team edge function (it checks the caller's role at
+   THIS hotel); the browser itself cannot create logins. A new or reset login gets a one-time password shown here once: the person must choose their own at first sign-in. */
 (async () => {
   'use strict';
   if (!document.body || document.body.dataset.page !== 'team') return;
@@ -25,11 +25,13 @@
   const initials = (n) => String(n || '?').split(/[ @.]/).filter(Boolean).map((p) => p[0].toUpperCase()).slice(0, 2).join('');
 
   if (!LIVE) {                                                   // the public sample dashboard has no team to manage
-    $('#tlist').replaceChildren(h('p', { class: 'foot-note', text: 'Sign in as the hotel owner to manage your team.' }));
+    $('#tlist').replaceChildren(h('p', { class: 'foot-note', text: 'Sign in as a manager or the owner to manage your team.' }));
     $('#tadd').hidden = true;
     return;
   }
-  if (A.denied) return;                                          // live.js has already explained that this page is for the owner
+  if (A.denied) return;                                          // live.js has already explained that this page is for managers
+  const managerOnly = !A.can('owner');                           // a manager handles front-desk staff; the function enforces the same
+  if (managerOnly) [...$('#tadd').elements.prole.options].filter((o) => o.value !== 'staff').forEach((o) => o.remove());
 
   const dlg = $('#mdlg'), body = $('#mbody'), title = $('#mdt');
   const show = (t, ...nodes) => { title.textContent = t; body.replaceChildren(...nodes.filter(Boolean)); if (!dlg.open) dlg.showModal(); };
@@ -70,7 +72,7 @@
     const rows = team.map((m) => {
       const self = m.email === you;
       const sel = h('select', { class: 'minput', 'aria-label': 'Role of ' + (m.name || m.email) }, ROLES.map(([v, t]) => h('option', Object.assign({ value: v, text: t }, v === m.role ? { selected: true } : {}))));
-      if (self) sel.disabled = true;
+      if (self || managerOnly) sel.disabled = true;
       sel.addEventListener('change', () => act(sel, async () => {
         const was = m.role;
         try { await A.team('set_role', { email: m.email, role: sel.value }); say(`${m.name || m.email} is now ${sel.value}.`); await load(); }
@@ -89,7 +91,7 @@
       return h('div', { class: 'tr team-cols', role: 'row' },
         h('div', { class: 'id' }, h('span', { class: 'av', 'aria-hidden': 'true', text: initials(m.name || m.email) }), h('div', {}, h('b', { text: (m.name || m.email) + (self ? ' (you)' : '') }), h('small', { text: m.email }))),
         h('div', {}, sel),
-        h('div', { class: 'mact' }, self ? null : [reset, remove]));
+        h('div', { class: 'mact' }, self || (managerOnly && m.role !== 'staff') ? null : [reset, remove]));
     });
     $('#tlist').replaceChildren(...(rows.length ? rows : [h('p', { class: 'foot-note', text: 'Nobody is on the team yet.' })]));
   };
