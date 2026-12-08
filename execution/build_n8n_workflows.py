@@ -639,6 +639,7 @@ def scheduler():
     """ONE HOTEL's scheduled jobs. The parent ("Hotel Guest Journey - Scheduler") starts this once per active hotel every 15 minutes, so
     each run sees exactly one hotel: its clock, its settings, its bookings, its staff group."""
     w = WF("Hotel Guest Journey - Scheduler (one hotel)", hx="$('Now (hotel time)').first().json.hotel")
+    w.error_wf = workflow_id(ERROR_ALERT)          # a failed run is reported
     trig = w.add("Run for one hotel", "n8n-nodes-base.executeWorkflowTrigger", {"inputSource": "passthrough"}, (0, 300), ver=1.1)
     now = code(w, "Now (hotel time)", """
 const h = $input.first().json;                       // { id, slug, name, timezone, staff_chat_id } handed over by the parent
@@ -895,6 +896,7 @@ return $input.all().map(i => i.json).filter(e => e.id && e.guest_chat_id).map(e 
 def scheduler_parent():
     """Every 15 minutes: list the active hotels and run the per-hotel scheduler once for each. A failure in one hotel never stops the others."""
     w = WF("Hotel Guest Journey - Scheduler", hx="$json")
+    w.error_wf = workflow_id(ERROR_ALERT)          # a failed run is reported
     trig = w.add("Every 15 minutes", "n8n-nodes-base.scheduleTrigger",
                  {"rule": {"interval": [{"field": "minutes", "minutesInterval": 15}]}}, (0, 300), ver=1.2)
     lh = http(w, "List active hotels", "GET", "=" + SB + "/hotels?active=eq.true&select=id,slug,name,timezone,staff_chat_id&order=created_at", (220, 300),
@@ -909,6 +911,7 @@ def scheduler_parent():
 # ============================================================ 3. Booking created
 def booking_created():
     w = WF("Hotel Guest Journey - Booking Created", hx="$('Find hotel').first().json.hotel")
+    w.error_wf = workflow_id(ERROR_ALERT)          # a failed run is reported
     # The caller proves which hotel it is with that hotel's own booking secret (header x-webhook-secret); no secret match = refused.
     hook = w.add("Webhook", "n8n-nodes-base.webhook",
                  {"httpMethod": "POST", "path": P("guest-booking-created"), "responseMode": "responseNode", "options": {}}, (0, 200), ver=2.1,
@@ -974,6 +977,7 @@ return [{ json: { guest_id: id } }];
 # ============================================================ 4. Vapi tools (phone calls)
 def vapi_tools():
     w = WF("Hotel Guest Journey - Vapi Tools", hx="$('Find hotel').first().json.hotel")
+    w.error_wf = workflow_id(ERROR_ALERT)          # a failed run is reported
     w.fast = True
     # The phone assistant of each hotel carries that hotel's own secret (header x-webhook-secret); it says which hotel the call is for.
     hook = w.add("Webhook", "n8n-nodes-base.webhook",
@@ -1209,6 +1213,7 @@ def demo_alert():
         ENV["DEMO_ALERT_PATH"] = path
         print("created DEMO_ALERT_PATH in .env")
     w = WF("Alejo - Demo Request Alert", hx="({ id: '" + PLATFORM_HOTEL_ID + "' })")
+    w.error_wf = workflow_id(ERROR_ALERT)          # a failed run is reported
     hook = w.add("Webhook", "n8n-nodes-base.webhook",
                  {"httpMethod": "POST", "path": P(path), "responseMode": "onReceived", "options": {}},
                  (0, 200), ver=2.1, webhookId=str(uuid.uuid4()))
@@ -1232,6 +1237,7 @@ def dashboard_reply():
         ENV["DASH_REPLY_PATH"] = path
         print("created DASH_REPLY_PATH in .env")
     w = WF("Alejo - Dashboard Reply", hx="$('Load hotel').first().json")
+    w.error_wf = workflow_id(ERROR_ALERT)          # a failed run is reported
     hook = w.add("Webhook", "n8n-nodes-base.webhook",
                  {"httpMethod": "POST", "path": P(path), "responseMode": "responseNode", "options": {}},
                  (0, 200), ver=2.1, webhookId=str(uuid.uuid4()))
