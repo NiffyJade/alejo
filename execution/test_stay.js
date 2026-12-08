@@ -24,6 +24,22 @@ eq('fully paid has no balance', S.pay(stay({ paid: 100000 })), { state: 'paid', 
 eq('an overpayment never shows a negative balance or more than 100%', [S.pay(stay({ paid: 120000 })).balance, S.pay(stay({ paid: 120000 })).pct], [0, 100]);
 eq('a stay with no rate has no payment state (no divide by zero)', S.pay(stay({ total: 0 })).state, 'none');
 
+// how it was paid, and what the website said (sql/044)
+const paid = (amount, method) => ({ amount, method });
+eq('methods are shown in words', ['transfer', 'pos', 'flutterwave', 'cash', ''].map(S.methodName), ['Bank transfer', 'POS / card', 'Flutterwave', 'Cash', '']);
+eq('paid by lists each method once, ignoring refunds and blanks', S.paidWith(stay({ payments: [paid(5000, 'cash'), paid(5000, 'cash'), paid(1000, 'transfer'), paid(-500, 'pos'), paid(100, '')] })), 'Cash and Bank transfer');
+eq('nothing recorded: no method', S.paidWith(stay({})), '');
+eq('a desk booking has no website payment', S.website(stay({ webPay: '' })), null);
+const flw = S.website(stay({ id: 'a', webPay: 'flutterwave', webRef: 'x-123' }));
+eq('a Flutterwave booking with no money recorded is unconfirmed and says what to search', [flw.name, flw.method, flw.confirmed, /Search Flutterwave for x-123/.test(flw.text)], ['Flutterwave', 'flutterwave', false, true]);
+const bank = S.website(stay({ id: 'a', webPay: 'bank_transfer', webRef: 'B-1', webProof: 'https://x.test/p.png' }));
+eq('a bank transfer points to the bank and the receipt', [bank.method, bank.proof, /bank account and their receipt/.test(bank.text)], ['transfer', 'https://x.test/p.png', true]);
+eq('a receipt that is not a secure link is dropped', S.website(stay({ webPay: 'bank_transfer', webProof: 'javascript:alert(1)' })).proof, '');
+eq('once money is recorded it is confirmed and the warning goes', [S.website(stay({ id: 'a', webPay: 'flutterwave', paid: 30000 })).confirmed, S.website(stay({ id: 'a', webPay: 'flutterwave', paid: 30000 })).text], [true, '']);
+const two = [stay({ id: 'a', webPay: 'flutterwave', webRef: 'x', paid: 60000 }), stay({ id: 'b', webPay: 'flutterwave', webRef: 'x' }), stay({ id: 'c', webPay: 'flutterwave', webRef: 'y' })];
+eq('money on one room of a website booking covers its other rooms, and says so', [S.website(two[1], two).confirmed, /another of its rooms/.test(S.website(two[1], two).text)], [true, true]);
+eq('but not another website booking', S.website(two[2], two).confirmed, false);
+
 // the stay code note
 eq('a guest on Telegram is told when the code arrives', S.note(stay({ linked: true })).tone, 'info');
 eq('demo stays without a "linked" flag count as on Telegram', S.note(stay({})).tone, 'info');

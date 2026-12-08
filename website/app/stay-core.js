@@ -21,10 +21,33 @@
     return { state: paid >= total ? 'paid' : paid > 0 ? 'part' : 'unpaid', paid, total, balance, pct: Math.min(100, Math.round((paid / total) * 100)) };
   };
 
+  // how money came in, in the words the desk uses
+  const METHOD_NAMES = { cash: 'Cash', transfer: 'Bank transfer', 'bank transfer': 'Bank transfer', pos: 'POS / card', flutterwave: 'Flutterwave', other: 'Other' };
+  const methodName = (m) => METHOD_NAMES[String(m || '').toLowerCase()] || String(m || '');
+  const paidWith = (b) => [...new Set((b.payments || []).filter((p) => p.amount > 0 && p.method).map((p) => methodName(p.method)))].join(' and ');
+
+  // What the guest chose on the hotel's own website (sql/044). The website cannot prove a payment, so it stays unconfirmed until money
+  // is recorded on this stay or on another room of the same website booking (`all` is the list of stays). null: not a website payment.
+  const WEB_PAY = { flutterwave: { name: 'Flutterwave', method: 'flutterwave' }, bank_transfer: { name: 'Bank transfer', method: 'transfer' } };
+  const website = (b, all) => {
+    const w = WEB_PAY[b.webPay];
+    if (!w) return null;
+    const rooms = [b].concat((all || []).filter((x) => x.id !== b.id && b.webRef && x.webRef === b.webRef));
+    const confirmed = rooms.reduce((s, x) => s + (Number(x.paid) || 0), 0) > 0;
+    const elsewhere = confirmed && !(Number(b.paid) > 0);
+    const proof = /^https:\/\//i.test(b.webProof || '') ? b.webProof : '';
+    const ref = b.webRef || '';
+    const text = elsewhere ? 'The payment for this website booking is recorded on another of its rooms.'
+      : confirmed ? ''
+      : b.webPay === 'flutterwave' ? `The website says this was paid by Flutterwave, but nobody has confirmed it. Search Flutterwave for ${ref}, then record the payment.`
+        : `The guest chose bank transfer on the website, but nobody has confirmed it. Check the bank account${proof ? ' and their receipt' : ''}, then record the payment. Website reference ${ref}.`;
+    return { name: w.name, method: w.method, ref, proof, confirmed, text };
+  };
+
   // the one sentence a desk person needs about the stay code, and who it applies to
   const note = (b) => {
     if (b.stage >= 4) return { tone: 'done', text: 'This stay is over, so its stay code no longer works.' };
-    if (b.linked === false) return { tone: 'warn', text: 'Booked by phone and not on Telegram, so there is no stay code. Check their ID and reference ' + b.ref + ' instead.' };
+    if (b.linked === false) return { tone: 'warn', text: 'This guest is not on Telegram, so there is no stay code. Check their ID and reference ' + b.ref + ' instead.' };
     return { tone: 'info', text: 'The stay code goes to the guest on Telegram from the day they check in. Ask for it before handing over a key.' };
   };
 
@@ -60,6 +83,6 @@
   // the selection must always be a stay that is on screen: keep it if it still is, else the first one
   const keepSelection = (ids, current) => (ids.includes(current) ? current : ids[0] || null);
 
-  const api = { STEPS, primary, pay, note, steps, neighbour, keepSelection, deadlineMinutes, minutesOf, overdue, GRACE };
+  const api = { STEPS, primary, pay, methodName, paidWith, website, note, steps, neighbour, keepSelection, deadlineMinutes, minutesOf, overdue, GRACE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.AlejoStay = api;
 })(typeof window !== 'undefined' ? window : globalThis);

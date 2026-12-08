@@ -38,7 +38,7 @@
   const field = (label, control, hint) => h('label', { class: 'mfield' }, h('span', { text: label }), control, hint ? h('small', { text: hint }) : null);
   const input = (attrs) => h('input', Object.assign({ class: 'minput' }, attrs));
   const select = (options, value) => h('select', { class: 'minput' }, options.map(([v, t]) => h('option', Object.assign({ value: v, text: t }, v === value ? { selected: true } : {}))));
-  const METHODS = [['', 'How was it paid?'], ['cash', 'Cash'], ['transfer', 'Bank transfer'], ['pos', 'POS / card'], ['other', 'Other']];
+  const METHODS = [['', 'How was it paid?'], ['cash', 'Cash'], ['transfer', 'Bank transfer'], ['pos', 'POS / card'], ['flutterwave', 'Flutterwave'], ['other', 'Other']];
 
   // runs an action on a button: disables it meanwhile and shows the error (if any) in the dialog
   const busy = (btn, on) => { btn.disabled = on; btn.setAttribute('aria-busy', String(on)); };
@@ -296,7 +296,7 @@
     const pnote = input({ type: 'text', maxlength: 200, 'aria-label': 'Payment note', placeholder: 'Note (optional)' });
     const payTz = (window.Alejo && window.Alejo.hotel && window.Alejo.hotel() && window.Alejo.hotel().timezone) || 'Africa/Lagos';
     const payList = (b.payments || []).map((p) => h('div', { class: 'mpay' },
-      h('span', {}, `${p.amount < 0 ? 'Refund ' : ''}${FD.naira(Math.abs(p.amount))}`, h('small', { text: [p.method, p.note].filter(Boolean).map((x) => ' ' + x).join(' ·') })),
+      h('span', {}, `${p.amount < 0 ? 'Refund ' : ''}${FD.naira(Math.abs(p.amount))}`, h('small', { text: [window.AlejoStay.methodName(p.method), p.note].filter(Boolean).map((x) => ' ' + x).join(' ·') })),
       h('small', { text: new Date(p.at).toLocaleString('en-GB', { timeZone: payTz, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) })));
     const addPay = h('button', { class: 'btn line', type: 'button', text: 'Record payment' });
     addPay.addEventListener('click', () => run(addPay, err, async () => {
@@ -347,6 +347,7 @@
     const b = FD.bookings.find((x) => x.id === id);
     if (!b) { if (dlg.open) dlg.close(); return; }
     const balance = Math.max(0, b.total - (b.paid || 0));
+    const web = window.AlejoStay.website(b, FD.bookings), how = window.AlejoStay.paidWith(b);
     const err = h('p', { class: 'merr', role: 'alert' });
     const after = async (msg) => { await A.refresh(); say(msg); openStay(id, msg); };
 
@@ -355,7 +356,8 @@
         ['Stay', `${FD.fmtDay(b.in)} to ${FD.fmtDay(b.out)} (${plural(b.nights, 'night', 'nights')})`], ['Source', b.src],
         ...(b.discount > 0 ? [['Price a night', `${FD.naira(b.rate)} (list price ${FD.naira(b.listRate)}, ${pct(b.discount)}% off)`]] : []),
         ['Total', FD.naira(b.total) + (b.discount > 0 ? ` after ${pct(b.discount)}% off` : '')], ['Paid', FD.naira(b.paid || 0)],
-        ['Balance', balance > 0 ? FD.naira(balance) : b.total > 0 ? 'None: paid in full' : 'None'], ['Booked by', b.bookedBy || (b.source === 'telegram' ? 'The Telegram bot' : 'Not recorded')]]
+        ['Balance', balance > 0 ? FD.naira(balance) : b.total > 0 ? 'None: paid in full' : 'None'], ['Booked by', b.bookedBy || (b.source === 'telegram' ? 'The Telegram bot' : web ? 'The hotel website' : 'Not recorded')]]
+        .concat(web ? [['Chose on website', web.name], ['Website reference', web.ref]] : [], how ? [['Paid by', how]] : [])
         .concat(b.rating ? [['Guest rating', b.rating + ' out of 5']] : [])
         .flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { text: v })]));
 
@@ -366,7 +368,7 @@
 
     // payments
     const amount = input({ type: 'number', step: '100', inputmode: 'numeric', 'aria-label': 'Amount in naira', placeholder: 'Amount (₦)' });
-    const method = select(METHODS);
+    const method = select(METHODS, web && !web.confirmed ? web.method : undefined);   // ready for what they chose on the website; the amount is still typed
     method.setAttribute('aria-label', 'Payment method');
     const pnote = input({ type: 'text', maxlength: 200, 'aria-label': 'Payment note', placeholder: 'Note (optional)' });
     const addPay = h('button', { class: 'btn line', type: 'button', text: 'Record payment' });
@@ -377,7 +379,7 @@
       await after(v > 0 ? `Recorded ${FD.naira(v)}.` : `Recorded a refund of ${FD.naira(-v)}.`);
     }));
     const payList = (b.payments || []).map((p) => h('div', { class: 'mpay' },
-      h('span', {}, `${p.amount < 0 ? 'Refund ' : ''}${FD.naira(Math.abs(p.amount))}`, h('small', { text: [p.method, p.note].filter(Boolean).map((s) => ' ' + s).join(' ·') })),
+      h('span', {}, `${p.amount < 0 ? 'Refund ' : ''}${FD.naira(Math.abs(p.amount))}`, h('small', { text: [window.AlejoStay.methodName(p.method), p.note].filter(Boolean).map((s) => ' ' + s).join(' ·') })),
       h('small', { text: new Date(p.at).toLocaleString('en-GB', { timeZone: ((window.Alejo && window.Alejo.hotel && window.Alejo.hotel() && window.Alejo.hotel().timezone) || 'Africa/Lagos'), day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) })));
 
     // a discount: type the rate, Alejo does the sums (booked or in-house stays only)
@@ -439,7 +441,10 @@
       actions.length ? h('div', { class: 'mact' }, actions) : null, cancelBox,
       discountBox,
       h('div', { class: 'msec' }, h('h3', { text: 'Room number' }), h('div', { class: 'mact' }, room, saveRoom)),
-      h('div', { class: 'msec' }, h('h3', { text: 'Payments' }), ...(payList.length ? payList : [h('p', { class: 'mhint', text: 'No payments recorded yet.' })]),
+      h('div', { class: 'msec' }, h('h3', { text: 'Payments' }),
+        web && web.text ? h('p', { class: 'sd-note ' + (web.confirmed ? 'info' : 'warn') }, web.text,
+          web.proof && !web.confirmed ? h('a', { href: web.proof, target: '_blank', rel: 'noopener noreferrer', text: ' Open the receipt (' + web.proof.split('/')[2] + ')' }) : null) : null,
+        ...(payList.length ? payList : [h('p', { class: 'mhint', text: 'No payments recorded yet.' })]),
         h('div', { class: 'mgrid' }, amount, method), pnote, h('div', { class: 'mact' }, addPay), h('p', { class: 'mhint', text: 'Use a minus sign for a refund.' })),
       err);
   };

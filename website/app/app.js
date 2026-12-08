@@ -350,7 +350,12 @@
     const PILL = ['', 'ai', 'pos', 'warn', '', ''];
     const statusOf = (b) => (isOverdue(b) ? { cls: 'neg', word: 'Checkout overdue' } : { cls: PILL[b.stage], word: FD.STAGE_WORD[b.stage] });                 // pill colour for each journey stage; the word is always shown too
     let sel = null;                                                 // the stay shown in the panel (its id)
-    const payInfo = (b) => { const p = ST.pay(b); return p.state === 'none' ? ['', ''] : p.state === 'paid' ? ['pos', 'Paid in full'] : p.state === 'part' ? ['part', 'Paid ' + FD.naira(p.paid)] : ['neg', 'Unpaid']; };
+    // under the total in the list: how much is in, and how (or, for a website payment nobody has confirmed, where to look)
+    const payInfo = (b) => {
+      const p = ST.pay(b), how = ST.paidWith(b), web = ST.website(b, B), by = how ? ' · ' + how : '';
+      return p.state === 'none' ? ['', ''] : p.state === 'paid' ? ['pos', 'Paid in full' + by] : p.state === 'part' ? ['part', 'Paid ' + FD.naira(p.paid) + by]
+        : ['neg', web && !web.confirmed ? 'Unpaid · check ' + (web.method === 'transfer' ? 'transfer' : web.name) : 'Unpaid'];
+    };
     const pickTab = (id) => () => { tab = id; remember('tab', id); paintSum(); paint(); };
     const tile = (id, n, label) => h('button', { class: 'tile' + (tab === id ? ' on' : ''), type: 'button', 'aria-pressed': String(tab === id), onclick: pickTab(id) }, h('b', { text: String(n) }), h('span', { text: label }));
     const paintSum = () => $('#bsum').replaceChildren(
@@ -363,6 +368,7 @@
       if (!b) { detailEl.replaceChildren(h('p', { class: 'foot-note', text: 'No stay selected. Choose a stay in the list to see its details.' })); return; }
       const pay = ST.pay(b), main = ST.primary(b, today), nt = ST.note(b), nights = `${b.nights} night${b.nights === 1 ? '' : 's'}`, tel = phoneOf(b);
       const kv = (k, v) => h('div', {}, h('dt', { text: k }), h('dd', { text: v }));
+      const web = LIVE ? ST.website(b, B) : null, how = LIVE ? ST.paidWith(b) : '';
       const off = LIVE ? false : true;                              // the public sample cannot change a stay
       const act = (cls, label, a, extra) => h('button', Object.assign({ class: 'btn ' + cls, type: 'button', 'data-act': a, 'data-sid': b.id, disabled: off }, extra || {}), label);
       detailEl.replaceChildren(...[
@@ -370,9 +376,12 @@
           h('div', {}, h('h2', { text: b.guest }), h('small', { text: b.ref }))),
         h('span', { class: 'pill sd-pill ' + statusOf(b).cls, text: statusOf(b).word }),
         h('dl', { class: 'sd-kv' }, kv('Room', `${b.type}, room ${b.room}`), kv('Booked via', b.src), kv('Dates', `${FD.fmtDay(b.in)} to ${FD.fmtDay(b.out)}`), kv('Length', nights),
-          kv('Total', FD.naira(b.total) + (b.discount > 0 ? ` after ${String(Number(b.discount))}% off` : '')), LIVE ? kv('Booked by', b.bookedBy || (b.source === 'telegram' ? 'The Telegram bot' : 'Not recorded')) : null, tel ? h('div', {}, h('dt', { text: 'Phone' }), h('dd', {}, h('a', { href: 'tel:' + tel, text: b.phone }))) : null),
+          kv('Total', FD.naira(b.total) + (b.discount > 0 ? ` after ${String(Number(b.discount))}% off` : '')), LIVE ? kv('Booked by', b.bookedBy || (b.source === 'telegram' ? 'The Telegram bot' : web ? 'The hotel website' : 'Not recorded')) : null,
+          web ? kv('Chose on website', web.name) : null, how ? kv('Paid by', how) : null, tel ? h('div', {}, h('dt', { text: 'Phone' }), h('dd', {}, h('a', { href: 'tel:' + tel, text: b.phone }))) : null),
         LIVE && pay.state !== 'none' ? h('div', { class: 'sd-pay ' + pay.state }, h('div', { class: 'sd-pay-t' }, h('b', { text: pay.state === 'paid' ? 'Paid in full' : pay.state === 'unpaid' ? 'Nothing paid yet' : `Paid ${FD.naira(pay.paid)} of ${FD.naira(pay.total)}` }),
           pay.balance > 0 ? h('span', { text: 'Balance ' + FD.naira(pay.balance) }) : null), h('i', { class: 'sd-bar', 'aria-hidden': 'true' }, h('b', { style: 'width:' + pay.pct + '%' }))) : null,
+        web && web.text ? h('p', { class: 'sd-note ' + (web.confirmed ? 'info' : 'warn') }, web.text,
+          web.proof && !web.confirmed ? h('a', { href: web.proof, target: '_blank', rel: 'noopener noreferrer', text: ' Open the receipt (' + web.proof.split('/')[2] + ')' }) : null) : null,
         isOverdue(b) ? h('p', { class: 'sd-note od', text: `Past checkout time (${checkoutText() || 'midday'}). If they have left, check them out below. If they are staying on, tell the front desk.` }) : null,
         h('p', { class: 'sd-note ' + nt.tone, text: nt.text }),
         h('div', {}, h('h3', { text: 'Stay journey' }), h('ol', { class: 'sd-steps' }, ST.steps(b).map((s) => h('li', { class: s.state },
@@ -423,7 +432,7 @@
     if (gq) gq.addEventListener('input', () => { q = gq.value.trim().toLowerCase(); qEl.value = gq.value; paint(); });
     sortEl.addEventListener('change', paint);
     $('#bexport').addEventListener('click', () => {
-      const rows = [['Guest', 'Reference', 'Room', 'Check-in', 'Check-out', 'Nights', 'Source', 'Stage', 'Total (NGN)'].concat(LIVE ? ['Paid (NGN)'] : []), ...sets[tab].map((b) => [b.guest, b.ref, b.type + ' ' + b.room, b.in, b.out, b.nights, b.src, FD.STAGE_WORD[b.stage], b.total].concat(LIVE ? [b.paid || 0] : []))];
+      const rows = [['Guest', 'Reference', 'Room', 'Check-in', 'Check-out', 'Nights', 'Source', 'Stage', 'Total (NGN)'].concat(LIVE ? ['Paid (NGN)', 'Paid by', 'Chose on website', 'Website reference'] : []), ...sets[tab].map((b) => [b.guest, b.ref, b.type + ' ' + b.room, b.in, b.out, b.nights, b.src, FD.STAGE_WORD[b.stage], b.total].concat(LIVE ? [b.paid || 0, ST.paidWith(b), (ST.website(b) || {}).name || '', b.webRef || ''] : []))];
       const csv = rows.map((r) => r.map((v) => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\n');
       const a = h('a', { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv' })), download: 'stays-' + tab + '.csv' }); document.body.append(a); a.click(); a.remove();
     });
