@@ -78,17 +78,28 @@
   });
   $('#erMetric').addEventListener('click', (e) => {
     const b = e.target.closest('.tab'); if (!b || b.dataset.m === metric) return;
-    metric = b.dataset.m;
+    setMetric(b.dataset.m);
+  });
+  const setTable = (on) => {
+    showTable = on;
+    $('#erTable').hidden = !on; $('#erTblBtn').setAttribute('aria-expanded', String(on)); $('#erTblBtn').textContent = on ? 'Hide table' : 'Show table';
+  };
+  $('#erTblBtn').addEventListener('click', () => setTable(!showTable));
+  const setMetric = (m) => {
+    metric = m;
     document.querySelectorAll('#erMetric .tab').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.m === metric)));
     drawChart();
-  });
-  $('#erTblBtn').addEventListener('click', () => {
-    showTable = !showTable;
-    $('#erTable').hidden = !showTable; $('#erTblBtn').setAttribute('aria-expanded', String(showTable)); $('#erTblBtn').textContent = showTable ? 'Hide table' : 'Show table';
+  };
+  // the page opens with money received and money owed; the rest is one press away
+  $('#erMore').addEventListener('click', () => {
+    const open = $('#erDetails').hidden;
+    $('#erDetails').hidden = !open; $('#erCtl').hidden = !open;
+    $('#erMore').setAttribute('aria-expanded', String(open)); $('#erMore').textContent = open ? 'Fewer details' : 'More details';
+    if (!open) { setTable(false); if (metric !== 'received') setMetric('received'); }
   });
   $('#erCsv').addEventListener('click', () => {
     if (!report) return;
-    const rows = [['Date', 'Money received (NGN)', 'Room sales (NGN)', 'Services booked (NGN)', 'Nights sold']]
+    const rows = [['Date', 'Money received (NGN)', 'Value of nights stayed (NGN)', 'Services booked (NGN)', 'Nights stayed']]
       .concat(report.series.map((r) => [r.d, r.received, r.rooms, r.services, r.nights]));
     const csv = rows.map((r) => r.map((v) => (/[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : v)).join(',')).join('\r\n');
     const a = h('a', { href: URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' })), download: `earnings-${report.from}-to-${report.to}.csv` });
@@ -100,32 +111,32 @@
   const render = () => {
     const r = report, t = r.totals, p = r.previous, rt = E.rates(t), rp = E.rates(p);
     const one = r.from === r.to;
-    const before = one ? (r.previous.from === E.add(today, -1) ? 'yesterday' : E.longDay(p.from)) : `the ${r.days} days before (${E.rangeLabel(p.from, p.to)})`;
+    const before = one ? (r.previous.from === E.add(today, -1) ? 'yesterday' : E.longDay(p.from)) : `the ${r.days} days before`;
     $('#erNote').textContent = r.sample ? 'Sample figures for a hotel like yours. Sign in as the owner to see your own.' : '';
-    $('#erSub').textContent = `What ${hotelName()} took in, and what earned it.`;
+    $('#erSub').textContent = `What ${hotelName()} was paid, and who still owes.`;
     $('#erWhen').textContent = E.rangeLabel(r.from, r.to) + (r.to === today ? (one ? ', so far' : ', to date') : '');
     $('#erRec').textContent = money(t.received);
-    $('#erCmp').replaceChildren(chg(E.change(t.received, p.received)), ` vs ${money(p.received)} ${one ? 'on' : 'in'} ${before}`);
+    // a comparison only means something when there was money to compare with
+    $('#erCmp').replaceChildren(...(p.received ? [chg(E.change(t.received, p.received)), ` compared with ${before} (${money(p.received)})`] : []));
+    const split = (label, value) => h('div', {}, h('dt', { text: label }), h('dd', { text: money(value) }));
     $('#erSplit').replaceChildren(
-      h('div', {}, h('dt', { text: 'For rooms' }), h('dd', { text: money(r.by_kind.rooms) })),
-      h('div', {}, h('dt', { text: 'For services' }), h('dd', { text: money(r.by_kind.services) })),
-      ...(t.refunds > 0 ? [h('div', {}, h('dt', { text: 'Refunded' }), h('dd', { text: money(t.refunds) }))] : []),
-      ...(t.discounts > 0 ? [h('div', {}, h('dt', { text: 'Discounts given' }), h('dd', { text: money(t.discounts) }))] : []));
+      ...(r.by_kind.services ? [split('For rooms', r.by_kind.rooms), split('For services', r.by_kind.services)] : []),
+      ...(t.refunds > 0 ? [split('Refunded', t.refunds)] : []),
+      ...(t.discounts > 0 ? [split('Discounts given', t.discounts)] : []));
     const o = r.owed;
-    $('#erFind').replaceChildren(...(o.count
-      ? [h('b', { text: money(o.total) }), ` is still owed by ${o.count === 1 ? 'one guest' : o.count + ' guests'}. `, h('a', { href: '#erOwed', text: 'See who' })]
-      : ['Nobody owes the hotel money right now.']));
 
-    const kpi = (label, value, c, note) => h('div', { class: 'er-kpi' }, h('span', { text: label }), h('b', { text: value }), h('small', {}, c ? chg(c) : null, note));
+    const kpi = (label, value, c, note) => h('div', { class: 'er-kpi' }, h('span', { text: label }), h('b', { text: value }), h('small', {}, c ? chg(c) : null, c ? ' · ' + note : note));
+    const vs = (cur, prev, kind) => (cur == null || !prev ? null : E.change(cur, prev, kind));
+    const filled = rt.occupancy > 0 && rt.occupancy < 0.01 ? 'Under 1%' : pct(rt.occupancy);
     $('#erKpis').replaceChildren(
-      kpi('Room sales', money(t.rooms_value), E.change(t.rooms_value, p.rooms_value), ` · ${t.nights_sold.toLocaleString('en-NG')} ${t.nights_sold === 1 ? 'night' : 'nights'} sold`),
-      kpi('Occupancy', pct(rt.occupancy), rt.occupancy == null ? null : E.change(rt.occupancy, rp.occupancy, 'pts'), ` · ${r.rooms_on_sale} rooms on sale`),
-      kpi('Average rate a night', rt.adr == null ? '–' : money(rt.adr), rt.adr == null || rp.adr == null ? null : E.change(rt.adr, rp.adr), rt.adr == null ? 'no nights sold' : ' · ADR'),
-      kpi('Earned per room, per night', rt.revpar == null ? '–' : money(rt.revpar), rt.revpar == null ? null : E.change(rt.revpar, rp.revpar), ' · RevPAR'));
+      kpi('Value of nights stayed', money(t.rooms_value), vs(t.rooms_value, p.rooms_value), `${t.nights_sold.toLocaleString('en-NG')} ${t.nights_sold === 1 ? 'night' : 'nights'}`),
+      kpi('Rooms filled', filled, vs(rt.occupancy, rp.occupancy, 'pts'), `${r.rooms_on_sale} rooms on sale`),
+      kpi('Average price a night', rt.adr == null ? '–' : money(rt.adr), vs(rt.adr, rp.adr), rt.adr == null ? 'no nights stayed' : 'for each night stayed'),
+      kpi('Earned per room each night', rt.revpar == null ? '–' : money(rt.revpar), vs(rt.revpar, rp.revpar), 'empty rooms counted too'));
 
     $('#erMethods').replaceChildren(ranked(r.by_method.map((x) => ({ name: E.methodName(x.name), amount: Number(x.amount), note: x.count ? `${x.count} ${x.count === 1 ? 'payment' : 'payments'}` : '' })), t.received, 'No money recorded in this period.'));
-    $('#erSources').replaceChildren(ranked(r.by_source.map((x) => ({ name: E.sourceName(x.name), amount: Number(x.amount), note: `${x.nights} ${x.nights === 1 ? 'night' : 'nights'}` })), t.rooms_value, 'No nights sold in this period.'));
-    $('#erTypes').replaceChildren(ranked(r.by_room_type.map((x) => ({ name: x.name, amount: Number(x.amount), note: `${x.nights} ${x.nights === 1 ? 'night' : 'nights'}` })), t.rooms_value, 'No nights sold in this period.'));
+    $('#erSources').replaceChildren(ranked(r.by_source.map((x) => ({ name: E.sourceName(x.name), amount: Number(x.amount), note: `${x.nights} ${x.nights === 1 ? 'night' : 'nights'}` })), t.rooms_value, 'No nights stayed in this period.'));
+    $('#erTypes').replaceChildren(ranked(r.by_room_type.map((x) => ({ name: x.name, amount: Number(x.amount), note: `${x.nights} ${x.nights === 1 ? 'night' : 'nights'}` })), t.rooms_value, 'No nights stayed in this period.'));
     $('#erServices').replaceChildren(ranked(r.by_service.map((x) => ({ name: x.name, amount: Number(x.amount), note: `${x.count} ${x.count === 1 ? 'booking' : 'bookings'}` })), t.services_value, 'No services booked in this period.'));
     $('#erSvcTotal').textContent = t.services_value ? money(t.services_value) : '';
     owedList(o);
@@ -145,6 +156,7 @@
 
   const owedList = (o) => {
     const el = $('#erOwedList');
+    $('#erOwedTotal').textContent = money(o.total);
     if (!o.top.length) { el.replaceChildren(h('p', { class: 'er-empty', text: 'Nobody owes the hotel money right now.' })); return; }
     el.replaceChildren(h('ul', { class: 'er-owed' }, o.top.map((x) => h('li', {},
       h('div', {}, h('b', { text: x.name }), h('small', { text: x.what + ' · ' + (x.kind !== 'stay' ? E.dayLabel(x.until)
@@ -161,7 +173,7 @@
     const box = $('#erChart'), cr = E.chartRange(range), grain = E.grainFor(chartRep.from, chartRep.to);
     const buckets = E.bucket(chartRep.series, grain), focus = cr.focus;
     const key = metric === 'received' ? 'received' : 'rooms';
-    const word = metric === 'received' ? 'Money received' : 'Room sales';
+    const word = metric === 'received' ? 'Money received' : 'Value of nights stayed';
     $('#h-chart').textContent = `${word}, by ${grain === 'day' ? (metric === 'rooms' ? 'night' : 'day') : grain}`;
     $('#erChartHint').textContent = focus ? `The last 14 days, with ${E.longDay(focus)} marked.` : grain === 'day' ? '' : `Each bar is one ${grain}${buckets.some((b) => b.partial) ? '; a bar cut by the period\'s edge holds only the days inside it' : ''}.`;
 
@@ -199,7 +211,7 @@
         hover.setAttribute('x', L + band * i); hover.setAttribute('visibility', 'visible');
         tip.replaceChildren(h('b', { text: b.title + (b.partial ? (b.to === today ? ', so far' : ` (${b.days} of its days)`) : (b.from === today ? ', so far' : '')) }),
           h('span', {}, `${word}: `, h('strong', { text: money(v) })),
-          h('small', { text: key === 'rooms' ? `${b.nights} ${b.nights === 1 ? 'night' : 'nights'} sold` : `Services booked ${money(b.services)}` }));
+          h('small', { text: key === 'rooms' ? `${b.nights} ${b.nights === 1 ? 'night' : 'nights'} stayed` : `Services booked ${money(b.services)}` }));
         tip.hidden = false;
         const tw = tip.offsetWidth, left = Math.min(Math.max(0, cx - tw / 2), W - tw);
         tip.style.left = left + 'px'; tip.style.top = Math.max(0, yt - tip.offsetHeight - 10) + 'px';
@@ -217,7 +229,7 @@
     const rooms = chartRep.rooms_on_sale;
     const occ = (b) => (rooms ? Math.round((b.nights / (rooms * b.days)) * 100) + '%' : '–');
     const sum = buckets.reduce((a, b) => ({ received: a.received + b.received, rooms: a.rooms + b.rooms, services: a.services + b.services, nights: a.nights + b.nights, days: a.days + b.days }), { received: 0, rooms: 0, services: 0, nights: 0, days: 0 });
-    const head = h('tr', {}, ['When', 'Received', 'Room sales', 'Services', 'Nights sold', 'Occupancy'].map((x, i) => h('th', { scope: 'col', class: i ? 'num' : null, text: x })));
+    const head = h('tr', {}, ['When', 'Received', 'Value of nights', 'Services', 'Nights', 'Rooms filled'].map((x, i) => h('th', { scope: 'col', class: i ? 'num' : null, text: x })));
     const row = (label, b, foot) => h('tr', { class: foot ? 'foot' : null }, h(foot ? 'th' : 'td', foot ? { scope: 'row', text: label } : { text: label }),
       h('td', { class: 'num', text: money(b.received) }), h('td', { class: 'num', text: money(b.rooms) }), h('td', { class: 'num', text: money(b.services) }),
       h('td', { class: 'num', text: b.nights.toLocaleString('en-NG') }), h('td', { class: 'num', text: occ(b) }));

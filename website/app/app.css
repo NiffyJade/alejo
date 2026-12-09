@@ -1175,3 +1175,14 @@ html { scroll-padding-top: calc(var(--topbar) + 12px); }             /* "See who
 }
 
 .brow > .btn { flex: none; }
+
+/* Earnings, simplified: two figures first, the rest behind "More details" */
+.er-owed-total { display: block; margin: 6px 0 2px; font: 800 36px/44px var(--display); letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.er-more { margin-top: 24px; }
+.er-details { margin-top: 24px; }
+.er-details[hidden], .er-ctl[hidden] { display: none; }
+.er-details .er-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.er-bottom { grid-template-columns: minmax(0, 560px); }
+@media (max-width: 900px) { .er-details .er-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) { .er-details .er-kpis { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) { .er-more { width: 100%; height: 44px; } }

@@ -38,7 +38,7 @@
   </header>
 <main class="sheet" id="main">
   <div class="title-row er-title">
-    <div><h1>Earnings</h1><p class="sub" id="erSub">What BrightSide Hotel took in, and what earned it.</p></div>
+    <div><h1>Earnings</h1><p class="sub" id="erSub">What BrightSide Hotel was paid, and who still owes.</p></div>
     <div class="er-period">
       <div class="tabs" role="group" aria-label="Period" id="erTabs">
         <button class="tab" type="button" data-p="today" aria-pressed="false">Today</button>
@@ -64,19 +64,18 @@
         <b class="er-big" id="erRec">–</b>
         <p class="er-cmp" id="erCmp"></p>
         <dl class="er-split" id="erSplit"></dl>
-        <p class="er-find" id="erFind"></p>
       </div>
-      <div class="er-kpis" id="erKpis" data-skel="tiles:4" aria-label="How the rooms did"></div>
+      <div class="er-card" id="erOwed" aria-labelledby="h-owed"><div class="blk-h"><h2 id="h-owed">Still to be paid</h2><a href="/app/bookings.html">Open bookings</a></div><b class="er-owed-total" id="erOwedTotal">–</b><p class="er-hint">From stays and services that have already started.</p><div id="erOwedList" data-skel="rows:3"></div></div>
     </section>
 
     <section class="er-main">
       <div class="er-card er-chart-card" aria-labelledby="h-chart">
         <div class="blk-h">
           <h2 id="h-chart">Money received, by day</h2>
-          <div class="er-ctl">
+          <div class="er-ctl" id="erCtl" hidden>
             <div class="tabs small" role="group" aria-label="What to draw" id="erMetric">
               <button class="tab" type="button" data-m="received" aria-pressed="true">Received</button>
-              <button class="tab" type="button" data-m="rooms" aria-pressed="false">Room sales</button>
+              <button class="tab" type="button" data-m="rooms" aria-pressed="false">Nights stayed</button>
             </div>
             <button class="btn line small" type="button" id="erTblBtn" aria-expanded="false" aria-controls="erTable">Show table</button>
             <button class="btn line small" type="button" id="erCsv">Download CSV</button>
@@ -94,14 +93,18 @@
       </div>
     </section>
 
+    <button class="btn line er-more" type="button" id="erMore" aria-expanded="false" aria-controls="erDetails">More details</button>
+    <div class="er-details" id="erDetails" hidden>
+    <div class="er-kpis" id="erKpis" aria-label="How the rooms did"></div>
+    <p class="foot-note er-notes">Money received is what was actually paid, on the day it was recorded, less refunds. Value of nights stayed counts each night at the booked price, paid or not, so the two can differ.</p>
     <section class="er-three">
-      <div class="er-card" aria-labelledby="h-src"><div class="blk-h"><h2 id="h-src">Where bookings came from</h2></div><p class="er-hint">Room sales, by how the guest booked.</p><div id="erSources" data-skel="bars:4"></div></div>
-      <div class="er-card" aria-labelledby="h-type"><div class="blk-h"><h2 id="h-type">Room types</h2></div><p class="er-hint">Room sales and nights sold.</p><div id="erTypes" data-skel="bars:3"></div></div>
+      <div class="er-card" aria-labelledby="h-src"><div class="blk-h"><h2 id="h-src">Where bookings came from</h2></div><p class="er-hint">Value of nights stayed, by how the guest booked.</p><div id="erSources" data-skel="bars:4"></div></div>
+      <div class="er-card" aria-labelledby="h-type"><div class="blk-h"><h2 id="h-type">Room types</h2></div><p class="er-hint">Value of nights stayed.</p><div id="erTypes" data-skel="bars:3"></div></div>
       <div class="er-card" aria-labelledby="h-svc"><div class="blk-h"><h2 id="h-svc">Services</h2><span id="erSvcTotal"></span></div><p class="er-hint">Hall, pool, gym and more, on the day they start.</p><div id="erServices" data-skel="bars:3"></div></div>
     </section>
+    </div>
 
     <section class="er-bottom">
-      <div class="er-card" id="erOwed" aria-labelledby="h-owed"><div class="blk-h"><h2 id="h-owed">Still owed</h2><a href="/app/bookings.html">Open bookings</a></div><p class="er-hint">Stays that have started and services that have happened, not fully paid. As of today.</p><div id="erOwedList" data-skel="rows:4"></div></div>
       <div class="er-card er-access" id="erAccess" aria-labelledby="h-acc" hidden>
         <div class="blk-h"><h2 id="h-acc">Who can see Earnings</h2></div>
         <div class="srow"><div><div class="t">Managers can see this page</div>
@@ -110,7 +113,6 @@
         <p class="sr" id="erAccStatus" role="status" aria-live="polite"></p>
       </div>
     </section>
-    <p class="foot-note er-notes">Money received is counted on the day it was recorded, refunds taken off. Room sales spread each stay over its nights at the price it was booked at. Occupancy is nights sold ÷ rooms on sale. Average rate is room sales ÷ nights sold. RevPAR is room sales ÷ rooms on sale, per night.</p>
   </div>
 </main>
 </div>
