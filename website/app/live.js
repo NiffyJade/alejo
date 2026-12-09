@@ -15,10 +15,13 @@
   const hq = (path) => path + (path.includes('?') ? '&' : '?') + 'hotel_id=eq.' + HOTEL.id;     // every read and change names its hotel
 
   /* ---------- session ---------- */
+  // The sign-in lives in this tab's session storage, so closing the tab or the browser signs the person out; reloading and moving between
+  // dashboard pages keep it. (Older versions kept it in local storage, which never expires: that copy is deleted, so nobody stays signed in on it.)
+  try { localStorage.removeItem(KEY); } catch (e) { /* private mode */ }
   const store = {
-    get() { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } },
-    set(v) { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) { /* private mode */ } },
-    clear() { try { localStorage.removeItem(KEY); } catch (e) { /* ignore */ } },
+    get() { try { return JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch (e) { return null; } },
+    set(v) { try { sessionStorage.setItem(KEY, JSON.stringify(v)); } catch (e) { /* private mode */ } },
+    clear() { try { sessionStorage.removeItem(KEY); } catch (e) { /* ignore */ } },
   };
   // Could trying again help? No network, a dropped connection, or the server having a bad moment: yes. A refusal (wrong password,
   // not on the staff list, no permission): no.

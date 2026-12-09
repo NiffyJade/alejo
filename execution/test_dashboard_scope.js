@@ -9,7 +9,6 @@ const jwt = (email, mustChange = false) => 'x.' + Buffer.from(JSON.stringify({ e
 
 async function boot({ hotels, stored, email = 'owner@test.invalid', staffRows, admin = false, page = 'overview', mustChange = false, putFails = false }) {
   const calls = [], appended = [], store = { alejo_auth: JSON.stringify({ access: jwt(email, mustChange), refresh: 'r', exp: Date.now() + 3600e3 }) };
-  if (stored) store.alejo_hotel = stored;
   const slot = { children: [], append(e) { this.children.push(e); } };
   const mk = () => ({ children: [], dataset: {}, style: {}, _l: {}, setAttribute() {}, append(...e) { this.children.push(...e); }, addEventListener(t, f) { (this._l[t] = this._l[t] || []).push(f); },
     replaceChildren() {}, showModal() { this.opened = true; }, close() { this.opened = false; }, remove() { this.removed = true; }, focus() {} });
@@ -33,14 +32,16 @@ async function boot({ hotels, stored, email = 'owner@test.invalid', staffRows, a
     return ok({});
   };
   const window = { FD: {}, location: {}, addEventListener() {}, dispatchEvent() {}, supabase: undefined, FD_FACTS: {} };
-  const ctx = { window, document, fetch, localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; }, removeItem: (k) => { delete store[k]; } },
+  const mem = (o) => ({ getItem: (k) => o[k] ?? null, setItem: (k, v) => { o[k] = v; }, removeItem: (k) => { delete o[k]; } });
+  const local = { alejo_auth: 'stale' }; if (stored) local.alejo_hotel = stored;                          // an old never-expiring sign-in must be wiped; the live one is in session storage (store)
+  const ctx = { window, document, fetch, localStorage: mem(local), sessionStorage: mem(store),
     location: { href: '', reload() {}, replace() {} }, setTimeout, clearTimeout, setInterval: () => 0, console, crypto: { randomUUID: () => 'uuid' }, CustomEvent: function () {}, Intl, Date, JSON, Promise, encodeURIComponent, atob: (s) => Buffer.from(s, 'base64').toString(), Object, Array, Set, String, Number, Math, Error, Blob: undefined };
   ctx.window.localStorage = ctx.localStorage;
   vm.createContext(ctx);
   vm.runInContext(SRC, ctx);
   const readyP = ctx.window.AlejoReady;
   const ready = mustChange ? undefined : await readyP;            // a first sign-in waits for the new password, so the caller drives it
-  return { calls, window: ctx.window, ready, readyP, slot, store, anchors, navHead, mainEl, appended };
+  return { calls, window: ctx.window, ready, readyP, slot, store, local, anchors, navHead, mainEl, appended };
 }
 
 let n = 0;
@@ -81,6 +82,14 @@ const rows = (calls) => calls.filter((c) => /\/rest\/v1\/(guests|bookings|escala
     const t = await boot({ hotels, staffRows: [], admin: true, email: 'boss@test.invalid' });
     assert.strictEqual(t.ready, true);
     assert.strictEqual(t.window.Alejo.me.role, 'admin');
+  });
+
+  await ok('the sign-in ends with the tab: it lives in session storage, and the old never-expiring copy is deleted', async () => {
+    const t = await boot({ hotels, staffRows: [{ name: 'Ada', email: 'owner@test.invalid', role: 'owner' }] });
+    assert(!('alejo_auth' in t.local), 'nothing signed-in is left in local storage');
+    assert(t.store.alejo_auth, 'the sign-in is in session storage');
+    t.window.Alejo.signOut();
+    assert(!('alejo_auth' in t.store), 'signing out clears it');
   });
 
   await ok('a person who is staff nowhere (no hotels, no staff row) is refused', async () => {

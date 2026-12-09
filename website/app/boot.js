@@ -9,7 +9,8 @@
 (function () {
   'use strict';
   var root = document.documentElement, signed = false;
-  try { signed = !!localStorage.getItem('alejo_auth'); } catch (e) { /* private mode: treat as signed out */ }
+  try { localStorage.removeItem('alejo_auth'); } catch (e) { /* private mode */ }              // the old, never-expiring copy of the sign-in
+  try { signed = !!sessionStorage.getItem('alejo_auth'); } catch (e) { /* private mode: treat as signed out */ }   // the sign-in ends when the tab or browser closes
   var noop = function () {};
   // Signed out: no dashboard page is shown, not even the sample hotel. Straight to the sign-in page.
   if (!signed && !/\/login(\.html)?$/.test(location.pathname)) { root.style.visibility = 'hidden'; location.replace('/app/login.html'); }
