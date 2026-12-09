@@ -72,7 +72,7 @@
   };
   const fetchRows = async () => {
     const soft = (p) => p.catch(() => []);                          // the services tables arrive with sql/025: until then the dashboard simply shows none
-    const [guests, bookings, escalations, messages, rooms, kb, settings, payments, blocks, services, svcBookings, svcPays] = await Promise.all([
+    const [guests, bookings, escalations, messages, rooms, kb, settings, payments, blocks, services, svcBookings, svcPays, names] = await Promise.all([
       rest(hq('guests?select=id,name,phone,telegram_chat_id&limit=1000')),
       rest(hq('bookings?select=*&order=check_in.desc&limit=1000')),
       rest(hq('escalations?select=*&order=created_at.desc&limit=500')),
@@ -80,13 +80,14 @@
       rest(hq('room_types?select=name,nightly_rate,total_rooms,active,description')),
       rest(hq('knowledge_entries?select=id,category,question,answer,source&limit=1000')),
       rest(hq('hotel_settings?select=key,value&limit=500')),
-      rest(hq('booking_payments?select=id,booking_id,amount,method,note,created_at&order=created_at.asc&limit=5000')),
+      rest(hq('booking_payments?select=id,booking_id,amount,method,note,recorded_by,batch_id,created_at&order=created_at.asc&limit=5000')),
       rest(hq('room_blocks?select=*&order=start_date.asc&limit=500')),
       soft(rest(hq('hotel_services?select=id,name,price,unit,exclusive,active,sort,notes&order=sort.asc,name.asc&limit=200'))),
-      soft(rest(hq('service_bookings?select=*&status=eq.booked&order=starts_on.desc&limit=1000'))),
+      soft(rest(hq('service_bookings?select=*&order=starts_on.desc&limit=1000'))),
       soft(rest(hq('service_payments?select=id,booking_id,amount,method,note,recorded_by,created_at&order=created_at.asc&limit=5000'))),
+      rest('rpc/staff_names', { method: 'POST', body: JSON.stringify({ p_hotel: HOTEL.id }) }).catch(() => ({})),   // people are shown by name, not email (sql/047)
     ]);
-    return { guests, bookings, escalations, messages, rooms, kb, settings, payments, blocks, services, svcBookings, svcPays };
+    return { guests, bookings, escalations, messages, rooms, kb, settings, payments, blocks, services, svcBookings, svcPays, names };
   };
 
     /* ---------- the hotel's own time ---------- */
@@ -109,8 +110,9 @@
 
     const SRC = { telegram: 'Telegram', phone: 'Phone', 'walk-in': 'Walk-in', 'booking.com': 'Booking.com', online: 'Online', other: 'Other' };
     const HOW = (b) => ({ 'walk-in': 'at the desk', 'booking.com': 'on Booking.com', online: 'online', other: 'by staff' }[b.source] || 'by phone');
+    const nameOf = (who) => (String(who || '').includes('@') ? (rows.names || {})[String(who).toLowerCase()] || 'Staff member' : who || '');
     const paidBy = {};
-    (rows.payments || []).forEach((p) => { (paidBy[p.booking_id] = paidBy[p.booking_id] || []).push({ id: p.id, amount: Number(p.amount), method: p.method || '', note: p.note || '', at: p.created_at }); });
+    (rows.payments || []).forEach((p) => { (paidBy[p.booking_id] = paidBy[p.booking_id] || []).push({ id: p.id, amount: Number(p.amount), method: p.method || '', note: p.note || '', at: p.created_at, by: p.recorded_by || '', batch: p.batch_id || '', day: dayOf(new Date(p.created_at)) }); });
     const bookings = rows.bookings.filter((b) => b.status !== 'cancelled' && guests[b.guest_id]).map((b) => {
       const g = guests[b.guest_id];
       // 4 = checked out (guest tapped Check out, or the scheduler closed the stay); 5 = thanked. A checked-out guest is no longer in house.
@@ -119,10 +121,11 @@
       const nights = dayNum(b.check_out) - dayNum(b.check_in);
       const pays = paidBy[b.id] || [];
       return { id: b.id, ref: b.id.slice(0, 8).toUpperCase(), code: String(b.stay_code || ''), guest: g.name, guestId: g.id, room: b.room_number || 'not assigned', type: b.room_type || 'Room', in: b.check_in, out: b.check_out,
+        groupId: b.group_id || '', agreedRate: b.agreed_rate == null ? null : Number(b.agreed_rate),   // rooms booked together, and a fixed price a night (sql/045)
         webPay: b.web_pay || '', webRef: b.web_ref || '', webProof: b.web_proof || '',   // what the hotel's website said about payment (sql/044)
         created: b.created_at, phone: g.phone || '',src: SRC[b.source] || (g.telegram_chat_id ? 'Telegram' : 'Phone'), source: b.source || '', status: b.status, rating: b.rating || null, roomNo: b.room_number || '',
         payments: pays, paid: pays.reduce((s, p) => s + p.amount, 0), stage, note: when[0] + ' ' + stamp(when[1]), linked: !!g.telegram_chat_id, hue: hue(g.name), nights,
-        listRate: b.nightly_rate != null ? Number(b.nightly_rate) : (RATES[b.room_type] || 0), discount: Number(b.discount_percent) || 0, discountReason: b.discount_reason || '', discountBy: b.discount_by || '', bookedBy: b.created_by || '',
+        listRate: b.nightly_rate != null ? Number(b.nightly_rate) : (RATES[b.room_type] || 0), discount: Number(b.discount_percent) || 0, discountReason: b.discount_reason || '', discountBy: nameOf(b.discount_by), bookedBy: nameOf(b.created_by),
         rate: b.net_rate != null ? Number(b.net_rate) : b.nightly_rate != null ? Number(b.nightly_rate) : (RATES[b.room_type] || 0),
         total: nights * (b.net_rate != null ? Number(b.net_rate) : b.nightly_rate != null ? Number(b.nightly_rate) : (RATES[b.room_type] || 0)) };   // the price it was booked at (sql/029); older rows fall back to today's rate
     });
@@ -189,10 +192,16 @@
     FD.servicesAll = svcAll.map((x) => ({ id: x.id, name: x.name, price: Number(x.price) || 0, unit: x.unit, exclusive: !!x.exclusive, active: x.active !== false, notes: x.notes || '', sort: x.sort || 0 }));
     FD.services = svcAll.filter((x) => x.active !== false).map((x) => ({ id: x.id, name: x.name, price: Number(x.price) || 0, unit: x.unit, exclusive: !!x.exclusive }));
     const svcPaid = {};
-    (rows.svcPays || []).forEach((p) => { (svcPaid[p.booking_id] = svcPaid[p.booking_id] || []).push({ id: p.id, amount: Number(p.amount), method: p.method || '', note: p.note || '', at: p.created_at, by: p.recorded_by || '' }); });
-    FD.svcBookings = (rows.svcBookings || []).map((b) => { const sv = svcById[b.service_id] || {}; return { payments: svcPaid[b.id] || [], id: b.id, ref: b.id.slice(0, 8).toUpperCase(), serviceId: b.service_id, service: sv.name || 'Service', unit: sv.unit || '', exclusive: !!sv.exclusive,
+    (rows.svcPays || []).forEach((p) => { (svcPaid[p.booking_id] = svcPaid[p.booking_id] || []).push({ id: p.id, amount: Number(p.amount), method: p.method || '', note: p.note || '', at: p.created_at, by: p.recorded_by || '', day: dayOf(new Date(p.created_at)) }); });
+    FD.svcBookings = (rows.svcBookings || []).filter((b) => b.status === 'booked').map((b) => { const sv = svcById[b.service_id] || {}; return { payments: svcPaid[b.id] || [], id: b.id, ref: b.id.slice(0, 8).toUpperCase(), serviceId: b.service_id, service: sv.name || 'Service', unit: sv.unit || '', exclusive: !!sv.exclusive,
       name: b.customer_name, phone: b.phone || '', start: b.starts_on, end: b.ends_on, startTime: String(b.start_time || '').slice(0, 5), endTime: String(b.end_time || '').slice(0, 5),
       qty: b.quantity, amount: Number(b.amount) || 0, paid: Number(b.paid) || 0, src: b.source || '', notes: b.notes || '', created: b.created_at }; });
+    // cancelled bookings, newest first: a manager can still delete one, with any money kept from it (sql/046)
+    const sumOf = (list) => Math.round((list || []).reduce((s, p) => s + p.amount, 0) * 100) / 100;
+    const gone = (b, o) => Object.assign({ id: b.id, ref: b.id.slice(0, 8).toUpperCase(), at: b.cancelled_at || b.created_at, by: nameOf(b.cancelled_by), reason: b.cancel_reason || '' }, o);
+    FD.cancelled = rows.bookings.filter((b) => b.status === 'cancelled').map((b) => gone(b, { kind: 'stay', guest: (guests[b.guest_id] || {}).name || 'Guest', what: b.room_type || 'Room', from: b.check_in, to: b.check_out, paid: sumOf(paidBy[b.id]) }))
+      .concat((rows.svcBookings || []).filter((b) => b.status === 'cancelled').map((b) => gone(b, { kind: 'service', guest: b.customer_name, what: (svcById[b.service_id] || {}).name || 'Service', from: b.starts_on, to: b.ends_on, paid: sumOf(svcPaid[b.id]) })))
+      .sort((a, b) => String(b.at).localeCompare(String(a.at)));
     window.FD_KB = kb;
     window.FD_FACTS = settings;
   };
@@ -215,6 +224,10 @@
     closed: () => 'This booking is closed, so its room cannot change.',
     early_no_room: (r) => 'No ' + (r.room_type || '') + ' room is free tonight, so this guest cannot check in before ' + new Date(r.check_in + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) + '. Offer another room type (cancel and rebook) or check them in on their day.',
     discount: () => 'A discount is a percentage from 0 to 100.',
+    price: (r) => 'The agreed price for ' + (r.room_type || 'that room') + ' must be from 0 up to its normal price' + (r.list ? ', ' + window.FD.naira(r.list) + ' a night.' : '.'),
+    room_number_of: () => 'Choose between 1 and 30 rooms.',
+    undo_not_yours: () => 'Ask a manager or the owner: you can only undo a payment you recorded yourself, on the same day.',
+    undo_refund_first: () => 'Undo the refund first, then this payment.',
     discount_limit: (r) => 'Front desk can give up to ' + r.max + '% off. Ask a manager for more.',
     phone_taken: () => 'Another guest already has that phone number. Open that guest instead.',
     room_name: () => 'Give the room type a name (up to 60 letters).',
@@ -242,12 +255,18 @@
     availability: (ci, co) => rest('rpc/staff_availability', { method: 'POST', body: JSON.stringify({ p_hotel: HOTEL.id, p_check_in: ci, p_check_out: co }) }),
     create: (a) => call('staff_create_booking', { p_hotel: HOTEL.id, p_name: a.name, p_phone: a.phone || null, p_room_type: a.type, p_check_in: a.ci, p_check_out: a.co, p_source: a.source,
       p_room_number: a.room || null, p_check_in_now: !!a.checkInNow, p_paid: a.paid || 0, p_payment_method: a.method || null,
-      p_guest_id: a.guestId || null, p_discount: a.discount || 0, p_discount_reason: a.discountReason || null }),
-    discount: (id, percent, reason) => call('staff_set_discount', { p_id: id, p_percent: percent, p_reason: reason || null }),
-    cancel: (id, reason) => call('staff_cancel_booking', { p_id: id, p_reason: reason || null }),
+      p_guest_id: a.guestId || null, p_discount: a.discount || 0, p_discount_reason: a.discountReason || null, p_price: a.price == null ? null : a.price }),
+    createGroup: (a) => call('staff_create_group', { p_hotel: HOTEL.id, p_name: a.name, p_phone: a.phone || null, p_check_in: a.ci, p_check_out: a.co, p_rooms: a.rooms, p_source: a.source,
+      p_check_in_now: !!a.checkInNow, p_paid: a.paid || 0, p_payment_method: a.method || null, p_guest_id: a.guestId || null, p_discount_reason: a.discountReason || null }),
+    discount: (id, percent, reason, price) => call('staff_set_discount', { p_id: id, p_percent: percent, p_reason: reason || null, p_price: price == null ? null : price }),
+    cancel: (id, reason, refund, all) => call('staff_cancel_booking', { p_id: id, p_reason: reason || null, p_refund: !!refund, p_all: !!all }),
+    remove: (id, all, reason) => call('staff_delete_booking', { p_id: id, p_all: !!all, p_reason: reason || null }),
     status: (id, action) => call('staff_set_status', { p_id: id, p_action: action }),
     room: (id, room) => call('staff_set_room', { p_id: id, p_room: room }),
     pay: (id, amount, method, note) => call('staff_record_payment', { p_id: id, p_amount: amount, p_method: method || null, p_note: note || null }),
+    payGroup: (id, amount, method, note) => call('staff_record_group_payment', { p_id: id, p_amount: amount, p_method: method || null, p_note: note || null }),
+    undoPay: (paymentId) => call('staff_undo_payment', { p_payment_id: paymentId }),
+    undoServicePay: (paymentId) => call('staff_undo_service_payment', { p_payment_id: paymentId }),
     block: (a) => call('staff_add_block', { p_hotel: HOTEL.id, p_room_type: a.type, p_rooms: a.rooms, p_start: a.start, p_end: a.end, p_reason: a.reason || null }),
     unblock: (id) => call('staff_remove_block', { p_id: id }),
     serviceCreate: async (a) => {
@@ -260,7 +279,8 @@
         throw e;
       }
     },
-    serviceCancel: (id, reason) => call('staff_cancel_service_booking', { p_id: id, p_reason: reason || null }),
+    serviceCancel: (id, reason, refund) => call('staff_cancel_service_booking', { p_id: id, p_reason: reason || null, p_refund: !!refund }),
+    serviceRemove: (id, reason) => call('staff_delete_service_booking', { p_id: id, p_reason: reason || null }),
     servicePay: (id, amount, method, note) => call('staff_service_payment', { p_id: id, p_amount: amount, p_method: method || null, p_note: note || null }),
   };
 

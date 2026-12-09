@@ -96,7 +96,7 @@
     dayEl.replaceChildren(...[
       h('div', { class: 'calday-h' }, h('h2', { text: longDay(sel) }), h('span', { class: 'pill ' + pill[0], text: pill[1] })),
       h('p', { class: 'sub', text: `${type || 'All rooms'}: ${plural(s.total, 'room', 'rooms')}, ${s.booked} ${past ? 'were in use' : 'in use'}${s.blocked ? ', ' + s.blocked + ' blocked' : ''}${past ? '' : ', ' + s.free + ' free'}.` }),
-      s.byType.length > 1 ? h('div', { class: 'calbytype' }, s.byType.map((t) => h('div', {}, h('b', { text: t.name }), h('span', { text: past ? `${t.booked} of ${t.total} in use` : `${t.free} of ${t.total} free` }), h('small', { text: t.rate ? naira(t.rate) + ' a night' : '' })))) : null,
+      s.byType.length > 1 ? h('div', { class: 'calbytype' }, s.byType.map((t) => h('div', {}, h('b', { text: t.name }), h('span', { text: past ? `${t.booked} of ${t.total} in use` : t.free > 0 ? `${plural(t.free, 'room', 'rooms')} free` : 'No rooms free' }), h('small', { text: t.rate ? naira(t.rate) + ' a night' : '' })))) : null,
       group(past ? 'Arrived' : 'Arriving', arriving, past ? 'Nobody arrived.' : 'Nobody is arriving.'),
       group(past ? 'Stayed over' : 'Staying', staying, 'Nobody is staying over from the night before.'),
       group(past ? 'Left' : 'Leaving', s.leaving, past ? 'Nobody left.' : 'Nobody is leaving.'),

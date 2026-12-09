@@ -71,7 +71,7 @@
     const f = { name: h('input', { class: 'minput', type: 'text', maxlength: 80, required: true, value: g.name }),
       phone: h('input', { class: 'minput', type: 'tel', inputmode: 'tel', value: phoneShow(g.phone), placeholder: '0803 000 0000' }),
       notes: h('textarea', { class: 'minput', rows: '3', maxlength: '600', placeholder: 'For example: likes a quiet room, company account, always pays by transfer' }),
-      disc: h('input', { class: 'minput', type: 'number', min: '0', max: '100', step: '0.5', inputmode: 'decimal', value: Number(g.usual_discount) > 0 ? pct(g.usual_discount) : '', placeholder: '0' }) };
+      disc: h('input', { class: 'minput', type: 'number', min: '0', max: '100', step: 'any', inputmode: 'decimal', value: Number(g.usual_discount) > 0 ? pct(g.usual_discount) : '', placeholder: '0' }) };
     f.notes.value = g.notes || '';
     const err = h('p', { class: 'merr', role: 'alert' }), say = h('p', { class: 'mhint', role: 'status', 'aria-live': 'polite' });
     const save = h('button', { class: 'btn', type: 'submit', text: 'Save' });

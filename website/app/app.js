@@ -368,7 +368,7 @@
       if (!b) { detailEl.replaceChildren(h('p', { class: 'foot-note', text: 'No stay selected. Choose a stay in the list to see its details.' })); return; }
       const pay = ST.pay(b), main = ST.primary(b, today), nt = ST.note(b), nights = `${b.nights} night${b.nights === 1 ? '' : 's'}`, tel = phoneOf(b);
       const kv = (k, v) => h('div', {}, h('dt', { text: k }), h('dd', { text: v }));
-      const web = LIVE ? ST.website(b, B) : null, how = LIVE ? ST.paidWith(b) : '';
+      const web = LIVE ? ST.website(b, B) : null, how = LIVE ? ST.paidWith(b) : '', rooms = LIVE ? ST.group(b, B) : [b], all = ST.money(rooms);
       const off = LIVE ? false : true;                              // the public sample cannot change a stay
       const act = (cls, label, a, extra) => h('button', Object.assign({ class: 'btn ' + cls, type: 'button', 'data-act': a, 'data-sid': b.id, disabled: off }, extra || {}), label);
       detailEl.replaceChildren(...[
@@ -377,6 +377,7 @@
         h('span', { class: 'pill sd-pill ' + statusOf(b).cls, text: statusOf(b).word }),
         h('dl', { class: 'sd-kv' }, kv('Room', `${b.type}, room ${b.room}`), kv('Booked via', b.src), kv('Dates', `${FD.fmtDay(b.in)} to ${FD.fmtDay(b.out)}`), kv('Length', nights),
           kv('Total', FD.naira(b.total) + (b.discount > 0 ? ` after ${String(Number(b.discount))}% off` : '')), LIVE ? kv('Booked by', b.bookedBy || (b.source === 'telegram' ? 'The Telegram bot' : web ? 'The hotel website' : 'Not recorded')) : null,
+          rooms.length > 1 ? kv('Booked together', `${rooms.length} rooms, ${all.balance > 0 ? FD.naira(all.balance) + ' to pay' : 'all paid'}`) : null,
           web ? kv('Chose on website', web.name) : null, how ? kv('Paid by', how) : null, tel ? h('div', {}, h('dt', { text: 'Phone' }), h('dd', {}, h('a', { href: 'tel:' + tel, text: b.phone }))) : null),
         LIVE && pay.state !== 'none' ? h('div', { class: 'sd-pay ' + pay.state }, h('div', { class: 'sd-pay-t' }, h('b', { text: pay.state === 'paid' ? 'Paid in full' : pay.state === 'unpaid' ? 'Nothing paid yet' : `Paid ${FD.naira(pay.paid)} of ${FD.naira(pay.total)}` }),
           pay.balance > 0 ? h('span', { text: 'Balance ' + FD.naira(pay.balance) }) : null), h('i', { class: 'sd-bar', 'aria-hidden': 'true' }, h('b', { style: 'width:' + pay.pct + '%' }))) : null,
@@ -414,7 +415,7 @@
       meta.append(h('b', { text: String(list.length) }), ` stay${list.length === 1 ? '' : 's'}, `, h('b', { text: FD.naira(list.reduce((s, b) => s + b.total, 0)) }));
       sel = ST.keepSelection(list.map((b) => b.id), sel);
       body.replaceChildren(...(list.length ? list.map((b) => h('button', { class: 'tr cols-b' + (b.id === sel ? ' on' : ''), type: 'button', 'data-sid': b.id, 'aria-pressed': String(b.id === sel), onclick: () => select(b.id, { reveal: true }) },
-        h('div', { class: 'id' }, disc(b.guest, b.hue), h('div', {}, h('b', { text: b.guest }), h('small', { text: b.ref + ' · ' + b.src + (b.linked === false ? ' · no code' : '') }))),
+        h('div', { class: 'id' }, disc(b.guest, b.hue), h('div', {}, h('b', { text: b.guest }), h('small', { text: b.ref + ' · ' + b.src + (LIVE && ST.group(b, B).length > 1 ? ` · ${ST.group(b, B).length} rooms` : '') + (b.linked === false ? ' · no code' : '') }))),
         h('div', {}, `${b.type}`, h('small', { class: 'sub', style: 'display:block;color:var(--muted);font-size:13px', text: 'Room ' + b.room })),
         h('div', {}, `${FD.fmtDay(b.in)} to ${FD.fmtDay(b.out)}`, h('small', { style: 'display:block;color:var(--muted);font-size:13px', text: `${b.nights} night${b.nights > 1 ? 's' : ''}` })),
         h('div', { class: 'jr', title: b.note }, h('span', { class: 'pill ' + statusOf(b).cls, text: statusOf(b).word }), h('span', { class: 'bars', 'aria-hidden': 'true' }, FD.STAGES.map((s, i) => h('i', { class: i < b.stage ? 'done' : i === b.stage ? 'cur' : '' })))),

@@ -26,7 +26,7 @@
 
   const TZ = (A.hotel && A.hotel() && A.hotel().timezone) || 'Africa/Lagos';
   const today = (FD && FD.NOW && FD.NOW.date) || new Date().toISOString().slice(0, 10);
-  const KINDS = { booking_created: 'Bookings made', checked_in: 'Check-ins', checked_out: 'Check-outs', booking_cancelled: 'Cancellations', payment: 'Payments', refund: 'Refunds',
+  const KINDS = { booking_created: 'Bookings made', checked_in: 'Check-ins', checked_out: 'Check-outs', booking_cancelled: 'Cancellations', booking_deleted: 'Bookings deleted', payment: 'Payments', payment_removed: 'Payments undone', refund: 'Refunds',
     discount_changed: 'Discounts', room_assigned: 'Room numbers', dates_changed: 'Date changes', rooms_blocked: 'Rooms blocked', block_removed: 'Blocks removed',
     service_booked: 'Event hall, gym, pool bookings', service_cancelled: 'Service cancellations', room_type_changed: 'Room types', service_changed: 'Services sold',
     setting_changed: 'Settings', answer_changed: 'Answers', guest_edited: 'Guest details', team_changed: 'Team', signed_in: 'Sign-ins' };

@@ -54,16 +54,42 @@
     if (paid > 0) t += paid > total ? ` They are paying ${FD.naira(paid - total)} more than the total.` : paid === total ? ' Paid in full.' : ` Balance ${FD.naira(total - paid)}.`;
     return t;
   };
+  const ST = window.AlejoStay;
+  // two boxes for one discount: type the agreed price a night and the percentage fills in, or the other way round (sql/045)
+  const discountPair = (getList, onChange, startMode, startValue) => {
+    const price = input({ type: 'number', min: '0', step: 'any', inputmode: 'decimal', placeholder: 'Optional', 'aria-label': 'Agreed price a night in naira' });
+    const percent = input({ type: 'number', min: '0', max: '100', step: 'any', inputmode: 'decimal', placeholder: '0', 'aria-label': 'Discount in percent' });
+    let mode = startMode || 'percent';
+    (mode === 'price' ? price : percent).value = startValue == null ? '' : String(startValue);
+    const value = () => (mode === 'price' ? price.value : percent.value);
+    const mirror = () => {                                       // fill in the box that was not typed in
+      const d = ST.discounted(getList(), mode, value()), blank = value() === '' || !d.ok;
+      if (mode === 'price') percent.value = blank ? '' : String(d.percent);
+      else price.value = blank || !(d.percent > 0) ? '' : String(d.rate);
+    };
+    price.addEventListener('input', () => { mode = 'price'; mirror(); onChange(); });
+    percent.addEventListener('input', () => { mode = 'percent'; mirror(); onChange(); });
+    mirror();
+    return { price, percent, mirror, mode: () => mode, value, set: (m, v) => { mode = m; (m === 'price' ? price : percent).value = v == null ? '' : String(v); mirror(); } };
+  };
+  const link = (text, onclick, label) => h('button', { class: 'mlink', type: 'button', text, 'aria-label': label || false, onclick });
+  const stamp = (iso) => new Date(iso).toLocaleString('en-GB', { timeZone: ((A.hotel && A.hotel() && A.hotel().timezone) || 'Africa/Lagos'), day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  // one recorded payment, with Undo for whoever may undo it
+  const payRow = (p, undo) => h('div', { class: 'mpay' },
+    h('span', {}, `${p.amount < 0 ? 'Refund ' : ''}${FD.naira(Math.abs(p.amount))}`, h('small', { text: [ST.methodName(p.method), p.note].filter(Boolean).map((x) => ' ' + x).join(' ·') })),
+    h('span', { class: 'mpay-end' }, h('small', { text: stamp(p.at) }), ST.canUndo(p, A.me, today()) ? link('Undo', undo, `Undo the ${p.amount < 0 ? 'refund' : 'payment'} of ${FD.naira(Math.abs(p.amount))}`) : null));
+  const money0 = (v) => Math.round(v * 100) / 100;
+
   // an early arrival: checking in makes the stay start today (sql/034), with the extra nights at the price the booking was sold at
   const nightsTo = (from, to) => Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86400000);
   const earlyAsk = (b) => {
-    const extra = nightsTo(today(), b.in), rate = b.nights ? Math.round(b.total / b.nights) : 0;
+    const extra = nightsTo(today(), b.in), rate = b.nights ? money0(b.total / b.nights) : 0;
     return `${b.guest} is booked from ${FD.fmtDay(b.in)}. Check them in today?\n\nThe stay will start today: ${extra} more night${extra === 1 ? '' : 's'}` +
       (rate ? ` at ${FD.naira(rate)} (${FD.naira(rate * extra)} more)` : '') + '.';
   };
   // an early departure: checking out makes the stay end today (sql/035), so the nights not used are not charged; payments stay as they are
   const checkoutAsk = (b) => {
-    const rate = b.nights ? Math.round(b.total / b.nights) : 0, paid = b.paid || 0;
+    const rate = b.nights ? money0(b.total / b.nights) : 0, paid = b.paid || 0;
     const used = Math.max(1, nightsTo(b.in, today())), fewer = b.out > today() ? Math.max(0, b.nights - used) : 0;
     const total = fewer ? rate * used : b.total, owed = Math.max(0, total - paid), over = Math.max(0, paid - total);
     if (!fewer) return owed > 0 ? `${b.guest} still owes ${FD.naira(owed)}. Check them out anyway?` : null;
@@ -82,6 +108,66 @@
     try { await fn(); } catch (e) { errEl.textContent = e.message || 'That did not work.'; } finally { busy(btn, false); }
   };
 
+  // Cancel (a real cancellation) and Delete (entered by mistake): a manager or the owner only, which the database enforces too.
+  // list: the booking and any rooms booked with it, this one first. Returns the buttons and the boxes they open.
+  const endings = ({ list, thing, err, canCancel, cancel, remove }) => {
+    if (!A.can('manager')) return { buttons: [], boxes: [] };
+    const boxes = [], buttons = [];
+    const paidOn = (rows) => money0(rows.reduce((s, x) => s + (x.paid || 0), 0));
+    const which = (rows) => {
+      if (rows.length < 2) return null;
+      const s = select([['one', 'This room only'], ['all', `All ${rows.length} rooms`]]); s.setAttribute('aria-label', 'Which rooms');
+      return s;
+    };
+    const add = (label, kids, first) => {
+      const box = h('div', { class: 'msec', hidden: true }, kids);
+      const btn = h('button', { class: 'btn line', type: 'button', text: label, 'aria-expanded': 'false' });
+      btn.addEventListener('click', () => {
+        const open = box.hidden;
+        boxes.forEach((x) => { x.hidden = true; }); buttons.forEach((x) => x.setAttribute('aria-expanded', 'false'));
+        box.hidden = !open; btn.setAttribute('aria-expanded', String(open));
+        if (open) first.focus();
+      });
+      boxes.push(box); buttons.push(btn);
+    };
+
+    const live = list.filter(canCancel);
+    if (live.length && live[0] === list[0]) {
+      const sel = which(live), hint = h('p', { class: 'mhint' });
+      const money = select([['', 'What happens to the money paid?'], ['refund', 'It is refunded to the guest'], ['keep', 'The hotel keeps it']]); money.setAttribute('aria-label', 'What happens to the money paid');
+      const reason = input({ type: 'text', maxlength: 200, 'aria-label': 'Reason for cancelling', placeholder: 'Reason (optional), for example guest called' });
+      const all = () => !!sel && sel.value === 'all';
+      const paid = () => paidOn(all() ? live : [list[0]]);
+      const sync = () => {
+        money.hidden = !(paid() > 0);
+        hint.textContent = `This frees the ${thing}${all() ? 's' : ''} and takes the value off Earnings.${paid() > 0 ? ` ${FD.naira(paid())} has been paid: a refund comes off the money received, money the hotel keeps still counts.` : ''} The guest is not told automatically.`;
+      };
+      if (sel) sel.addEventListener('change', sync);
+      sync();
+      const yes = h('button', { class: 'btn danger', type: 'button', text: 'Yes, cancel this booking' });
+      yes.addEventListener('click', () => run(yes, err, async () => {
+        if (paid() > 0 && !money.value) throw new Error('Choose what happens to the money paid.');
+        await cancel(reason.value, paid() > 0 && money.value === 'refund', all());
+      }));
+      add('Cancel booking', [hint, sel, money, reason, h('div', { class: 'mact' }, yes)], reason);
+    }
+
+    const sel = which(list), hint = h('p', { class: 'mhint' });
+    const reason = input({ type: 'text', maxlength: 200, 'aria-label': 'Reason for deleting', placeholder: 'Reason (optional), for example entered twice' });
+    const all = () => !!sel && sel.value === 'all';
+    const sync = () => {
+      const paid = paidOn(all() ? list : [list[0]]);
+      hint.textContent = `Only for a booking entered by mistake. It is removed completely${paid ? `, and the ${FD.naira(paid)} recorded on it comes off Earnings` : ' and comes off Earnings'}. You cannot undo this from the dashboard. The activity log keeps your name.`;
+    };
+    if (sel) sel.addEventListener('change', sync);
+    sync();
+    const yes = h('button', { class: 'btn danger', type: 'button', text: 'Yes, delete it' });
+    yes.addEventListener('click', () => run(yes, err, async () => { await remove(reason.value, all()); }));
+    add('Delete booking', [hint, sel, reason, h('div', { class: 'mact' }, yes)], reason);
+    return { buttons, boxes };
+  };
+  const done = async (msg) => { await A.refresh(); say(msg); if (dlg.open) dlg.close(); };
+
   // free rooms for a date range, shown under a form and kept current as the dates change
   const availabilityHint = (getRange) => {
     const el = h('p', { class: 'mhint', 'aria-live': 'polite' });
@@ -99,21 +185,20 @@
 
   /* ---------- new booking ---------- */
   const openNew = (prefill) => {
-    const t0 = today();
+    const t0 = today(), MAX_NIGHTS = 90;
     let picked = null;                                              // a returning guest chosen from the search (sql/037)
     const f = {
       find: input({ type: 'search', autocomplete: 'off', placeholder: 'Type a name or phone number', 'aria-label': 'Find a returning guest' }),
       name: input({ type: 'text', required: true, maxlength: 80, autocomplete: 'off' }),
       phone: input({ type: 'tel', inputmode: 'tel', autocomplete: 'off', placeholder: '0803 000 0000' }),
-      type: select(FD.roomTypes.map((r) => [r.name, `${r.name} (${FD.naira(r.rate)} a night)`])),
       ci: input({ type: 'date', required: true, min: t0, value: t0 }),
-      co: input({ type: 'date', required: true, min: t0, value: addDays(t0, 1) }),
+      nights: input({ type: 'number', required: true, min: '1', max: String(MAX_NIGHTS), step: '1', value: '1', inputmode: 'numeric' }),
+      co: input({ type: 'date', required: true, min: addDays(t0, 1), value: addDays(t0, 1) }),
       source: select([['walk-in', 'Walk-in'], ['phone', 'Phone call'], ['booking.com', 'Booking.com'], ['online', 'Online or another platform'], ['other', 'Other']]),
       room: input({ type: 'text', maxlength: 20, autocomplete: 'off', placeholder: 'Optional, for example 204' }),
       now: h('input', { type: 'checkbox' }),
-      paid: input({ type: 'number', min: '0', step: '100', placeholder: '0', inputmode: 'numeric' }),
+      paid: input({ type: 'number', min: '0', step: 'any', placeholder: '0', inputmode: 'decimal' }),
       method: select(METHODS),
-      discount: input({ type: 'number', min: '0', max: '100', step: '0.5', inputmode: 'decimal', placeholder: '0', 'aria-label': 'Discount in percent' }),
       dreason: input({ type: 'text', maxlength: 200, autocomplete: 'off', placeholder: 'Optional, for example regular guest' }),
     };
     const nowRow = h('label', { class: 'mcheck' }, f.now, 'The guest is here now: check them in');
@@ -122,32 +207,66 @@
     const results = h('div', { class: 'mresults' });
     const chip = h('p', { class: 'mchip', hidden: true });
     const reasonField = field('Reason for the discount', f.dreason);
+    const roomField = field('Room number', f.room);
     const err = h('p', { class: 'merr', role: 'alert' });
     const submit = h('button', { class: 'btn', type: 'submit', text: 'Create booking' });
+
+    // one line per room type: how many rooms, and the price they pay
+    const lines = [], box = h('div', { class: 'mrooms' });
+    const listOf = (name) => (FD.roomTypes.find((r) => r.name === name) || {}).rate || 0;
+    const quoteNow = () => ST.quote(lines.map((l) => ({ type: l.type.value, qty: l.qty.value, mode: l.d.mode(), value: l.d.value() })), FD.roomTypes, Number(f.nights.value) || 0);
     const updatePrice = () => {
-      const t = FD.roomTypes.find((r) => r.name === f.type.value), n = f.ci.value && f.co.value && f.co.value > f.ci.value ? nightsTo(f.ci.value, f.co.value) : 0;
-      price.textContent = priceText(t ? t.rate : 0, n, f.discount.value, Number(f.paid.value) || 0);
-      reasonField.hidden = !(Number(f.discount.value) > 0);
+      const q = quoteNow(), n = Number(f.nights.value) || 0, paid = Number(f.paid.value) || 0;
+      const out = n > 0 ? q.rows.filter((r) => r.qty > 0).map((r) => !r.ok ? `${r.type}: the price must be from 0 to ${FD.naira(r.list)} a night.`
+        : `${r.qty} × ${r.type}, ${plural(n, 'night', 'nights')} × ${FD.naira(r.rate)} = ${FD.naira(r.total)}${r.rate < r.list ? ` (${pct(r.percent)}% off ${FD.naira(r.list)})` : ''}`) : [];
+      if (out.length && q.ok) {
+        if (q.rooms > 1) out.push(`Total for ${q.rooms} rooms: ${FD.naira(q.total)}.`);
+        if (paid > 0) out.push(paid > q.total ? `They are paying ${FD.naira(money0(paid - q.total))} more than the total.` : paid === q.total ? 'Paid in full.' : `Balance ${FD.naira(money0(q.total - paid))}.`);
+      }
+      price.textContent = out.join('\n');
+      reasonField.hidden = !q.rows.some((r) => r.ok && r.rate < r.list);
+      roomField.hidden = q.rooms > 1;                              // with several rooms, each number is set on its own stay
+      submit.textContent = q.rooms > 1 ? `Create booking for ${q.rooms} rooms` : 'Create booking';
     };
-    const sync = () => {
-      if (f.co.value && f.ci.value && f.co.value <= f.ci.value) f.co.value = addDays(f.ci.value, 1);
-      f.co.min = f.ci.value ? addDays(f.ci.value, 1) : t0;
+    const addLine = () => {
+      const type = select(FD.roomTypes.map((r) => [r.name, `${r.name}, ${FD.naira(r.rate)}`]));
+      const qty = input({ type: 'number', required: true, min: '1', max: '30', step: '1', value: '1', inputmode: 'numeric' });
+      const d = discountPair(() => listOf(type.value), () => updatePrice());
+      const line = { type, qty, d };
+      line.remove = link('Remove this room type', () => { lines.splice(lines.indexOf(line), 1); line.el.remove(); lines[0].remove.hidden = lines.length < 2; updatePrice(); });
+      line.el = h('div', { class: 'mroom' }, field('Room type', type), field('How many', qty), field('Agreed price a night (₦)', d.price), field('Discount (%)', d.percent), line.remove);
+      type.addEventListener('change', () => { d.mirror(); updatePrice(); });
+      qty.addEventListener('input', updatePrice);
+      lines.push(line); box.append(line.el);
+      lines.forEach((l) => { l.remove.hidden = lines.length < 2; });
+      return line;
+    };
+
+    // check-in, nights and check-out move together: change any one and the others follow
+    const sync = (from) => {
+      if (!f.ci.value) { updatePrice(); return; }
+      if (from === 'co' && f.co.value) f.nights.value = String(Math.min(MAX_NIGHTS, Math.max(1, nightsTo(f.ci.value, f.co.value))));
+      const n = Math.min(MAX_NIGHTS, Math.floor(Number(f.nights.value) || 0));
+      if (n >= 1) f.co.value = addDays(f.ci.value, n);
+      f.co.min = addDays(f.ci.value, 1);
       nowRow.hidden = f.ci.value !== t0;
       if (nowRow.hidden) f.now.checked = false;
       avail.update(); updatePrice();
     };
-    f.ci.addEventListener('change', sync); f.co.addEventListener('change', sync);
-    [f.type, f.discount, f.paid].forEach((el) => el.addEventListener('input', updatePrice));
-    f.type.addEventListener('change', updatePrice);
+    f.ci.addEventListener('change', () => sync('ci'));
+    f.co.addEventListener('change', () => sync('co'));
+    f.nights.addEventListener('input', () => sync('nights'));
+    f.paid.addEventListener('input', () => updatePrice());
 
     const clearPick = () => { picked = null; chip.hidden = true; };
     const pick = (g) => {
       picked = g; f.name.value = g.name; f.phone.value = g.phone ? String(g.phone).replace(/^\+234/, '0') : '';
-      if (g.last_room_type && FD.roomTypes.some((r) => r.name === g.last_room_type)) f.type.value = g.last_room_type;
-      f.discount.value = Number(g.usual_discount) > 0 ? pct(g.usual_discount) : '';
+      const first = lines[0];
+      if (g.last_room_type && FD.roomTypes.some((r) => r.name === g.last_room_type)) first.type.value = g.last_room_type;
+      first.d.set('percent', Number(g.usual_discount) > 0 ? pct(g.usual_discount) : '');
       chip.hidden = false;
       chip.replaceChildren(`Booking for ${g.name}, a returning guest${g.stays ? ` (${plural(g.stays, 'stay', 'stays')})` : ''}.${g.notes ? ' Note: ' + g.notes + '.' : ''} `,
-        h('button', { class: 'web-link', type: 'button', text: 'Not them', onclick: clearPick }));
+        link('Not them', clearPick));
       results.replaceChildren(); f.find.value = '';
       updatePrice();
     };
@@ -173,11 +292,27 @@
     const form = h('form', { class: 'msec', novalidate: false, onsubmit: (e) => {
       e.preventDefault();
       run(submit, err, async () => {
-        const r = await A.manage.create({ name: f.name.value, phone: f.phone.value, type: f.type.value, ci: f.ci.value, co: f.co.value, source: f.source.value,
-          room: f.room.value, checkInNow: f.now.checked && !nowRow.hidden, paid: Number(f.paid.value || 0), method: f.method.value,
-          guestId: picked ? picked.id : null, discount: Number(f.discount.value) || 0, discountReason: f.dreason.value });
+        const q = quoteNow(), bad = q.rows.find((r) => !r.ok);
+        if (bad) throw new Error(`Check the price of ${bad.type}: it must be from 0 to ${FD.naira(bad.list)} a night.`);
+        const rooms = lines.map((l) => {
+          const v = l.d.value(), o = { type: l.type.value, qty: Math.floor(Number(l.qty.value) || 0) };
+          if (v !== '') o[l.d.mode() === 'price' ? 'price' : 'discount'] = Number(v);
+          return o;
+        });
+        const base = { name: f.name.value, phone: f.phone.value, ci: f.ci.value, co: f.co.value, source: f.source.value, checkInNow: f.now.checked && !nowRow.hidden,
+          paid: Number(f.paid.value || 0), method: f.method.value, guestId: picked ? picked.id : null, discountReason: f.dreason.value };
+        let r;
+        try {
+          r = q.rooms === 1
+            ? await A.manage.create(Object.assign(base, { type: rooms[0].type, room: f.room.value, discount: rooms[0].discount || 0, price: rooms[0].price }))
+            : await A.manage.createGroup(Object.assign(base, { rooms }));
+        } catch (x) {
+          if (x.reason === 'sold_out' && q.rooms > 1) x.message += ' Nothing was booked.';
+          throw x;
+        }
         await A.refresh();
-        const msg = `Booked ${r.guest_name}, ${r.room_type}, reference ${r.ref}${r.discount_percent > 0 ? `, ${pct(r.discount_percent)}% off, ${FD.naira(r.total)} in all` : ''}.`;
+        const msg = q.rooms > 1 ? `Booked ${q.rooms} rooms for ${r.guest_name}, ${FD.naira(r.total)} in all.`
+          : `Booked ${r.guest_name}, ${r.room_type}, reference ${r.ref}${r.discount_percent > 0 ? `, ${pct(r.discount_percent)}% off, ${FD.naira(r.total)} in all` : ''}.`;
         say(msg);
         openStay(r.booking_id, msg);                               // the stay opens right away: payments, discount, and the slip to print
       });
@@ -186,17 +321,19 @@
       field('Returning guest?', f.find, 'Type part of their name or phone number and pick them: the form fills in.'),
       results, chip,
       h('div', { class: 'mgrid' },
-        field('Guest name', f.name), field('Phone number', f.phone, 'Used to find the guest again and to link Telegram later.'),
-        field('Room type', f.type), field('Source', f.source),
-        field('Check-in', f.ci), field('Check-out', f.co),
-        field('Room number', f.room), field('Discount (%)', f.discount, 'Optional. Alejo works out the price.')),
+        field('Guest name', f.name), field('Phone number', f.phone, 'Used to find the guest again and to link Telegram later.')),
+      h('div', { class: 'mgrid three' }, field('Check-in', f.ci), field('Nights', f.nights), field('Check-out', f.co)),
+      box,
+      h('div', { class: 'mact' }, h('button', { class: 'btn line small', type: 'button', text: 'Add another room type', onclick: () => { addLine().type.focus(); updatePrice(); } })),
       reasonField,
       price,
-      h('div', { class: 'mgrid' }, field('Amount paid so far (₦)', f.paid), field('Payment method', f.method)),
+      h('div', { class: 'mgrid' }, field('Source', f.source), roomField),
+      h('div', { class: 'mgrid' }, field('Amount paid so far (₦)', f.paid, 'One amount covers all the rooms.'), field('Payment method', f.method)),
       avail.el, nowRow,
       h('div', { class: 'mact' }, submit, h('button', { class: 'btn line', type: 'button', onclick: () => dlg.close(), text: 'Cancel' })), err);
+    addLine();
     show('New booking', form);
-    avail.update(); updatePrice();
+    sync('ci');
     if (prefill && prefill.guest) pick(prefill.guest);
     (prefill && prefill.guest ? f.ci : f.find).focus();
   };
@@ -228,8 +365,8 @@
       end: input({ type: 'date', min: t0, value: t0 }),
       st: input({ type: 'time' }), et: input({ type: 'time' }),
       qty: input({ type: 'number', min: '1', step: '1', value: '1', inputmode: 'numeric' }),
-      amount: input({ type: 'number', min: '0', step: '100', inputmode: 'numeric' }),
-      paid: input({ type: 'number', min: '0', step: '100', placeholder: '0', inputmode: 'numeric' }),
+      amount: input({ type: 'number', min: '0', step: 'any', inputmode: 'decimal' }),
+      paid: input({ type: 'number', min: '0', step: 'any', placeholder: '0', inputmode: 'decimal' }),
       method: select(METHODS),
       source: select([['walk-in', 'Walk-in'], ['phone', 'Phone call'], ['booking.com', 'Booking.com'], ['online', 'Online or another platform'], ['other', 'Other']]),
       notes: input({ type: 'text', maxlength: 300, autocomplete: 'off', placeholder: 'Optional, for example the type of event' }),
@@ -291,13 +428,13 @@
     const kv = h('dl', { class: 'mkv' }, [['Reference', b.ref], ['Service', b.service], ['Customer', b.name], b.phone ? ['Phone', b.phone] : null, ['When', when(b)], ['How many', V.countWord(b.unit, b.qty)],
       ['Amount', FD.naira(b.amount)], ['Paid', FD.naira(b.paid)], ['Still to pay', V.owed(b) > 0 ? FD.naira(V.owed(b)) : 'Nothing'], ['Booked via', b.src || 'not recorded'], b.notes ? ['Notes', b.notes] : null]
       .filter(Boolean).flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { text: v })]));
-    const amount = input({ type: 'number', step: '100', inputmode: 'numeric', 'aria-label': 'Amount in naira', placeholder: 'Amount (₦)' });
+    const amount = input({ type: 'number', step: 'any', inputmode: 'decimal', 'aria-label': 'Amount in naira', placeholder: 'Amount (₦)' });
     const pmethod = select(METHODS); pmethod.setAttribute('aria-label', 'Payment method');
     const pnote = input({ type: 'text', maxlength: 200, 'aria-label': 'Payment note', placeholder: 'Note (optional)' });
-    const payTz = (window.Alejo && window.Alejo.hotel && window.Alejo.hotel() && window.Alejo.hotel().timezone) || 'Africa/Lagos';
-    const payList = (b.payments || []).map((p) => h('div', { class: 'mpay' },
-      h('span', {}, `${p.amount < 0 ? 'Refund ' : ''}${FD.naira(Math.abs(p.amount))}`, h('small', { text: [window.AlejoStay.methodName(p.method), p.note].filter(Boolean).map((x) => ' ' + x).join(' ·') })),
-      h('small', { text: new Date(p.at).toLocaleString('en-GB', { timeZone: payTz, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) })));
+    const payList = (b.payments || []).map((p) => payRow(p, (e) => {
+      if (!confirm(`Undo the ${p.amount < 0 ? 'refund' : 'payment'} of ${FD.naira(Math.abs(p.amount))}? It is removed from this booking and from Earnings. The activity log keeps your name.`)) return;
+      run(e.currentTarget, err, async () => { await A.manage.undoServicePay(p.id); await after(`Undid ${FD.naira(Math.abs(p.amount))}.`); });
+    }));
     const addPay = h('button', { class: 'btn line', type: 'button', text: 'Record payment' });
     addPay.addEventListener('click', () => run(addPay, err, async () => {
       const v = Number(amount.value);
@@ -305,19 +442,13 @@
       await A.manage.servicePay(b.id, v, pmethod.value, pnote.value);
       await after(v > 0 ? `Recorded ${FD.naira(v)}.` : `Recorded a refund of ${FD.naira(-v)}.`);
     }));
-    let cancelBox = null, showCancel = null;
-    if (A.can('manager')) {                                          // cancelling is a manager's call (the database enforces it too)
-      const reason = input({ type: 'text', maxlength: 200, 'aria-label': 'Reason for cancelling', placeholder: 'Reason (optional)' });
-      const confirmBtn = h('button', { class: 'btn danger', type: 'button', text: 'Yes, cancel this booking' });
-      confirmBtn.addEventListener('click', () => run(confirmBtn, err, async () => { await A.manage.serviceCancel(b.id, reason.value); await A.refresh(); say(`Booking ${b.ref} cancelled.`); if (dlg.open) dlg.close(); }));
-      cancelBox = h('div', { class: 'msec', hidden: true }, h('p', { class: 'mhint', text: 'This frees the date. Any money paid is not refunded automatically: record the refund first if you are giving it back.' }), reason, h('div', { class: 'mact' }, confirmBtn));
-      showCancel = h('button', { class: 'btn line', type: 'button', text: 'Cancel booking', 'aria-expanded': 'false' });
-      showCancel.addEventListener('click', () => { cancelBox.hidden = !cancelBox.hidden; showCancel.setAttribute('aria-expanded', String(!cancelBox.hidden)); if (!cancelBox.hidden) reason.focus(); });
-    }
+    const end = endings({ list: [b], thing: 'date', err, canCancel: () => true,
+      cancel: async (reason, refund) => { await A.manage.serviceCancel(b.id, reason, refund); await done(`Booking ${b.ref} cancelled.`); },
+      remove: async (reason) => { await A.manage.serviceRemove(b.id, reason); await done(`Booking ${b.ref} deleted.`); } });
     show(`${b.service}: ${b.name}`, note ? h('p', { class: 'mhint', role: 'status', text: note }) : null, kv,
       h('div', { class: 'msec' }, h('h3', { text: 'Payments' }), ...(payList.length ? payList : [h('p', { class: 'mhint', text: 'No payments recorded yet.' })]),
         h('div', { class: 'mgrid' }, amount, pmethod), pnote, h('div', { class: 'mact' }, addPay), h('p', { class: 'mhint', text: 'Use a minus sign for a refund.' })),
-      showCancel ? h('div', { class: 'mact' }, showCancel) : null, cancelBox, err);
+      end.buttons.length ? h('div', { class: 'mact' }, end.buttons) : null, ...end.boxes, err);
   };
 
   // the list under the stays: every booking of the hotel's other services
@@ -346,15 +477,16 @@
   const openStay = (id, note) => {
     const b = FD.bookings.find((x) => x.id === id);
     if (!b) { if (dlg.open) dlg.close(); return; }
-    const balance = Math.max(0, b.total - (b.paid || 0));
-    const web = window.AlejoStay.website(b, FD.bookings), how = window.AlejoStay.paidWith(b);
+    const balance = money0(Math.max(0, b.total - (b.paid || 0)));
+    const web = ST.website(b, FD.bookings), how = ST.paidWith(b);
+    const rooms = ST.group(b, FD.bookings), many = rooms.length > 1, all = ST.money(rooms), cheaper = b.discount > 0 || b.agreedRate != null;
     const err = h('p', { class: 'merr', role: 'alert' });
     const after = async (msg) => { await A.refresh(); say(msg); openStay(id, msg); };
 
     const kv = h('dl', { class: 'mkv' },
       [['Reference', b.ref], ['Status', STATUS[b.status] || b.status], ['Room', `${b.type}${b.roomNo ? ', room ' + b.roomNo : ', room not assigned'}`],
         ['Stay', `${FD.fmtDay(b.in)} to ${FD.fmtDay(b.out)} (${plural(b.nights, 'night', 'nights')})`], ['Source', b.src],
-        ...(b.discount > 0 ? [['Price a night', `${FD.naira(b.rate)} (list price ${FD.naira(b.listRate)}, ${pct(b.discount)}% off)`]] : []),
+        ...(cheaper ? [['Price a night', `${FD.naira(b.rate)} (list price ${FD.naira(b.listRate)}, ${pct(b.discount)}% off)`]] : []),
         ['Total', FD.naira(b.total) + (b.discount > 0 ? ` after ${pct(b.discount)}% off` : '')], ['Paid', FD.naira(b.paid || 0)],
         ['Balance', balance > 0 ? FD.naira(balance) : b.total > 0 ? 'None: paid in full' : 'None'], ['Booked by', b.bookedBy || (b.source === 'telegram' ? 'The Telegram bot' : web ? 'The hotel website' : 'Not recorded')]]
         .concat(web ? [['Chose on website', web.name], ['Website reference', web.ref]] : [], how ? [['Paid by', how]] : [])
@@ -367,39 +499,61 @@
     saveRoom.addEventListener('click', () => run(saveRoom, err, async () => { await A.manage.room(b.id, room.value); await after(room.value.trim() ? `Room ${room.value.trim()} saved.` : 'Room number cleared.'); }));
 
     // payments
-    const amount = input({ type: 'number', step: '100', inputmode: 'numeric', 'aria-label': 'Amount in naira', placeholder: 'Amount (₦)' });
+    const amount = input({ type: 'number', step: 'any', inputmode: 'decimal', 'aria-label': 'Amount in naira', placeholder: 'Amount (₦)' });
     const method = select(METHODS, web && !web.confirmed ? web.method : undefined);   // ready for what they chose on the website; the amount is still typed
     method.setAttribute('aria-label', 'Payment method');
     const pnote = input({ type: 'text', maxlength: 200, 'aria-label': 'Payment note', placeholder: 'Note (optional)' });
+    const left = (v) => (v > 0 ? FD.naira(v) + ' to pay' : 'nothing left to pay');
+    const payFor = many ? select([['all', `All ${rooms.length} rooms (${left(all.balance)})`], ['one', `This room only (${left(balance)})`]]) : null;
+    if (payFor) payFor.setAttribute('aria-label', 'What this money pays for');
     const addPay = h('button', { class: 'btn line', type: 'button', text: 'Record payment' });
     addPay.addEventListener('click', () => run(addPay, err, async () => {
       const v = Number(amount.value);
       if (!v) throw new Error('Enter the amount received. Use a minus sign for a refund.');
-      await A.manage.pay(b.id, v, method.value, pnote.value);
-      await after(v > 0 ? `Recorded ${FD.naira(v)}.` : `Recorded a refund of ${FD.naira(-v)}.`);
+      const whole = !!payFor && payFor.value === 'all';
+      await (whole ? A.manage.payGroup : A.manage.pay)(b.id, v, method.value, pnote.value);
+      await after((v > 0 ? `Recorded ${FD.naira(v)}` : `Recorded a refund of ${FD.naira(-v)}`) + (whole ? ` for all ${rooms.length} rooms.` : '.'));
     }));
-    const payList = (b.payments || []).map((p) => h('div', { class: 'mpay' },
-      h('span', {}, `${p.amount < 0 ? 'Refund ' : ''}${FD.naira(Math.abs(p.amount))}`, h('small', { text: [window.AlejoStay.methodName(p.method), p.note].filter(Boolean).map((s) => ' ' + s).join(' ·') })),
-      h('small', { text: new Date(p.at).toLocaleString('en-GB', { timeZone: ((window.Alejo && window.Alejo.hotel && window.Alejo.hotel() && window.Alejo.hotel().timezone) || 'Africa/Lagos'), day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) })));
+    const payList = (b.payments || []).map((p) => payRow(p, (e) => {
+      const shared = p.batch ? rooms.flatMap((x) => x.payments || []).filter((x) => x.batch === p.batch) : [p];
+      const whole = Math.abs(money0(shared.reduce((s, x) => s + x.amount, 0)));
+      if (!confirm(`Undo the ${p.amount < 0 ? 'refund' : 'payment'} of ${FD.naira(whole)}?${shared.length > 1 ? ` It was one payment over ${shared.length} rooms, so all of it is undone.` : ''} It is removed from the stay and from Earnings. The activity log keeps your name.`)) return;
+      run(e.currentTarget, err, async () => { await A.manage.undoPay(p.id); await after(`Undid ${FD.naira(whole)}.`); });
+    }));
 
-    // a discount: type the rate, Alejo does the sums (booked or in-house stays only)
+    // a discount: type the agreed price or the rate, Alejo does the sums (booked or in-house stays only)
     let discountBox = null;
     if (b.status === 'booked' || b.status === 'checked_in') {
-      const dpct = input({ type: 'number', min: '0', max: '100', step: '0.5', inputmode: 'decimal', value: b.discount ? pct(b.discount) : '', placeholder: '0', 'aria-label': 'Discount in percent' });
       const dwhy = input({ type: 'text', maxlength: 200, autocomplete: 'off', value: b.discountReason || '', placeholder: 'Reason (optional)', 'aria-label': 'Reason for the discount' });
       const dprice = h('p', { class: 'mprice', 'aria-live': 'polite' });
-      const showCalc = () => { dprice.textContent = priceText(b.listRate, b.nights, dpct.value, b.paid || 0); };
-      dpct.addEventListener('input', showCalc); showCalc();
-      const apply = h('button', { class: 'btn line', type: 'button', text: b.discount > 0 ? 'Update discount' : 'Apply discount' });
+      const pair = discountPair(() => b.listRate, () => showCalc(), b.agreedRate != null ? 'price' : 'percent', b.agreedRate != null ? b.agreedRate : b.discount ? pct(b.discount) : '');
+      const showCalc = () => {
+        const d = ST.discounted(b.listRate, pair.mode(), pair.value()), total = money0(d.rate * b.nights), paid = b.paid || 0;
+        if (!b.listRate || !b.nights) { dprice.textContent = ''; return; }
+        if (!d.ok) { dprice.textContent = `The price must be from 0 to ${FD.naira(b.listRate)} a night.`; return; }
+        let t = `${plural(b.nights, 'night', 'nights')} × ${FD.naira(d.rate)} = ${FD.naira(total)}.`;
+        if (d.rate < b.listRate) t += ` ${pct(d.percent)}% off ${FD.naira(b.listRate)} a night, ${FD.naira(money0(b.listRate * b.nights - total))} less.`;
+        if (paid > 0) t += paid > total ? ` They are paying ${FD.naira(money0(paid - total))} more than the total.` : paid === total ? ' Paid in full.' : ` Balance ${FD.naira(money0(total - paid))}.`;
+        dprice.textContent = t;
+      };
+      showCalc();
+      const apply = h('button', { class: 'btn line', type: 'button', text: cheaper ? 'Update discount' : 'Apply discount' });
       apply.addEventListener('click', () => run(apply, err, async () => {
-        const d = Number(dpct.value) || 0;
-        await A.manage.discount(b.id, d, dwhy.value);
-        await after(d > 0 ? `${pct(d)}% off applied.` : 'Discount removed.');
+        const v = pair.value(), byPrice = pair.mode() === 'price' && v !== '';
+        const r = await A.manage.discount(b.id, byPrice ? 0 : Number(v) || 0, dwhy.value, byPrice ? Number(v) : null);
+        await after(Number(r.net_rate) < b.listRate ? `${FD.naira(Number(r.net_rate))} a night (${pct(r.discount_percent)}% off) applied.` : 'Discount removed.');
       }));
-      discountBox = h('div', { class: 'msec' }, h('h3', { text: 'Discount' }),
-        b.discount > 0 ? h('p', { class: 'mhint', text: `${pct(b.discount)}% off, given by ${b.discountBy || 'staff'}${b.discountReason ? ': ' + b.discountReason : ''}.` }) : null,
-        h('div', { class: 'mgrid' }, field('Discount (%)', dpct), field('Reason', dwhy)), dprice, h('div', { class: 'mact' }, apply));
+      discountBox = h('div', { class: 'msec' }, h('h3', { text: many ? 'Discount (this room)' : 'Discount' }),
+        cheaper ? h('p', { class: 'mhint', text: `${pct(b.discount)}% off, given by ${b.discountBy || 'staff'}${b.discountReason ? ': ' + b.discountReason : ''}.` }) : null,
+        h('div', { class: 'mgrid three' }, field('Agreed price a night (₦)', pair.price), field('Discount (%)', pair.percent), field('Reason', dwhy)), dprice, h('div', { class: 'mact' }, apply));
     }
+
+    // the other rooms on the same booking, and what the whole of it comes to
+    const together = many ? h('div', { class: 'msec' }, h('h3', { text: `Booked together: ${rooms.length} rooms` }),
+      h('p', { class: 'mprice', text: `All rooms: ${FD.naira(all.total)}. Paid ${FD.naira(all.paid)}. ${all.balance > 0 ? 'Balance ' + FD.naira(all.balance) + '.' : 'Paid in full.'}` }),
+      rooms.slice(1).map((x) => h('button', { class: 'mresult', type: 'button', onclick: () => openStay(x.id) },
+        h('b', { text: `${x.type}${x.roomNo ? ', room ' + x.roomNo : ''}` }),
+        h('small', { text: `${STATUS[x.status] || x.status} · ${FD.naira(x.total)} · paid ${FD.naira(x.paid || 0)} · reference ${x.ref}` })))) : null;
 
     // check in / out and cancel
     const actions = [];
@@ -421,31 +575,24 @@
       }));
       actions.push(outBtn);
     }
-    let cancelBox = null;
-    if (b.status === 'booked' && A.can('manager')) {                 // cancelling is a manager's call (the database enforces it too)
-      const reason = input({ type: 'text', maxlength: 200, 'aria-label': 'Reason for cancelling', placeholder: 'Reason (optional), for example guest called' });
-      const confirmBtn = h('button', { class: 'btn danger', type: 'button', text: 'Yes, cancel this booking' });
-      confirmBtn.addEventListener('click', () => run(confirmBtn, err, async () => {
-        await A.manage.cancel(b.id, reason.value); await A.refresh(); say(`Booking ${b.ref} cancelled.`); if (dlg.open) dlg.close();
-      }));
-      cancelBox = h('div', { class: 'msec', hidden: true }, h('p', { class: 'mhint', text: `This frees the room. The guest is not told automatically: reply to them in the Inbox if they asked.` }), reason, h('div', { class: 'mact' }, confirmBtn));
-      const showCancel = h('button', { class: 'btn line', type: 'button', text: 'Cancel booking', 'aria-expanded': 'false' });
-      showCancel.addEventListener('click', () => { cancelBox.hidden = !cancelBox.hidden; showCancel.setAttribute('aria-expanded', String(!cancelBox.hidden)); if (!cancelBox.hidden) reason.focus(); });
-      actions.push(showCancel);
-    }
+    const end = endings({ list: rooms, thing: 'room', err, canCancel: (x) => x.status === 'booked',
+      cancel: async (reason, refund, all) => { const r = await A.manage.cancel(b.id, reason, refund, all); await done(r && r.rooms > 1 ? `${r.rooms} rooms cancelled.` : `Booking ${b.ref} cancelled.`); },
+      remove: async (reason, all) => { const r = await A.manage.remove(b.id, all, reason); await done(r && r.rooms > 1 ? `${r.rooms} rooms deleted.` : `Booking ${b.ref} deleted.`); } });
     actions.push(h('button', { class: 'btn line', type: 'button', text: 'Print slip', onclick: () => openSlip(b) }));
 
     show(b.guest,
       note ? h('p', { class: 'mhint', role: 'status', text: note }) : null,
       kv,
-      actions.length ? h('div', { class: 'mact' }, actions) : null, cancelBox,
+      actions.length ? h('div', { class: 'mact' }, actions) : null,
+      end.buttons.length ? h('div', { class: 'mact' }, end.buttons) : null, ...end.boxes,
+      together,
       discountBox,
       h('div', { class: 'msec' }, h('h3', { text: 'Room number' }), h('div', { class: 'mact' }, room, saveRoom)),
       h('div', { class: 'msec' }, h('h3', { text: 'Payments' }),
         web && web.text ? h('p', { class: 'sd-note ' + (web.confirmed ? 'info' : 'warn') }, web.text,
           web.proof && !web.confirmed ? h('a', { href: web.proof, target: '_blank', rel: 'noopener noreferrer', text: ' Open the receipt (' + web.proof.split('/')[2] + ')' }) : null) : null,
         ...(payList.length ? payList : [h('p', { class: 'mhint', text: 'No payments recorded yet.' })]),
-        h('div', { class: 'mgrid' }, amount, method), pnote, h('div', { class: 'mact' }, addPay), h('p', { class: 'mhint', text: 'Use a minus sign for a refund.' })),
+        h('div', { class: 'mgrid' }, amount, method), payFor, pnote, h('div', { class: 'mact' }, addPay), h('p', { class: 'mhint', text: 'Use a minus sign for a refund. Recorded by mistake? Press Undo beside it.' })),
       err);
   };
 
@@ -454,7 +601,7 @@
     const facts = window.FD_FACTS || {}, hotel = (A.hotel && A.hotel()) || {}, me = (A.me && (A.me.name || A.me.email)) || '';
     const row = (k, v, cls) => h('div', { class: 'slip-row ' + (cls || '') }, h('span', { text: k }), h('span', { text: v }));
     const rule = () => h('hr', { class: 'slip-rule' });
-    const owed = Math.max(0, b.total - (b.paid || 0));
+    const rooms = ST.group(b, FD.bookings), many = rooms.length > 1, all = ST.money(rooms), owed = all.balance;
     const sign = (label) => h('div', { class: 'slip-sign' }, h('b', { text: label }), h('div', { class: 'slip-line', text: 'Guest signature' }),
       h('div', { class: 'slip-meta' }, h('span', { text: 'Date and time:' }), h('span', { class: 'slip-fill' })), h('div', { class: 'slip-meta' }, h('span', { text: 'Staff:' }), h('span', { class: 'slip-fill' })));
     return h('div', { class: 'slip' },
@@ -462,11 +609,13 @@
         facts.HOTEL_ADDRESS ? h('span', { text: facts.HOTEL_ADDRESS }) : null, facts.HOTEL_PHONE ? h('span', { text: 'Tel ' + facts.HOTEL_PHONE }) : null),
       rule(), row('GUEST SLIP', 'Ref ' + b.ref, 'strong'), rule(),
       row('Guest', b.guest), b.phone ? row('Phone', b.phone) : null,
-      row('Room', `${b.type}${b.roomNo ? ' ' + b.roomNo : ''}`),
+      row(many ? 'Rooms' : 'Room', many ? String(rooms.length) : `${b.type}${b.roomNo ? ' ' + b.roomNo : ''}`),
       row('Check-in', FD.fmtDay(b.in) + ' ' + b.in.slice(0, 4)), row('Check-out', FD.fmtDay(b.out) + ' ' + b.out.slice(0, 4)), row('Nights', String(b.nights)), rule(),
-      row(`${b.nights} × ${FD.naira(b.listRate)}`, FD.naira(b.listRate * b.nights)),
-      b.discount > 0 ? row(`Discount ${pct(b.discount)}%`, '−' + FD.naira(b.listRate * b.nights - b.total)) : null,
-      row('TOTAL', FD.naira(b.total), 'strong'), row('Paid', FD.naira(b.paid || 0)),
+      rooms.map((x) => [
+        many ? row(`${x.type}${x.roomNo ? ' ' + x.roomNo : ''}`, 'Ref ' + x.ref) : null,
+        row(`${x.nights} × ${FD.naira(x.listRate)}`, FD.naira(x.listRate * x.nights)),
+        x.total < x.listRate * x.nights ? row(`Discount ${pct(x.discount)}%`, '−' + FD.naira(money0(x.listRate * x.nights - x.total))) : null]),
+      row('TOTAL', FD.naira(all.total), 'strong'), row('Paid', FD.naira(all.paid)),
       row(owed > 0 ? 'BALANCE' : 'PAID IN FULL', owed > 0 ? FD.naira(owed) : '✓', 'strong'), rule(),
       row('ID checked', '[  ] Yes   Type: ______'), rule(),
       sign('CHECK-IN'), rule(), sign('CHECK-OUT'), rule(),
@@ -496,6 +645,27 @@
     show('Guest slip', h('p', { class: 'mhint', text: 'A small slip for the guest: their stay and what they owe, with a place to sign when they arrive and when they leave.' }),
       h('div', { class: 'mgrid' }, field('Paper', wsel), h('span')), holder,
       h('div', { class: 'mact' }, printIt, h('button', { class: 'btn line', type: 'button', text: 'Back to the stay', onclick: () => openStay(b.id) })));
+  };
+
+  /* ---------- cancelled bookings: still deletable, with any money kept from them ---------- */
+  let showAllCancelled = false;
+  const renderCancelled = () => {
+    const list = FD.cancelled || [], sec = $('#cancelSec');
+    if (!sec) return;
+    sec.hidden = !A.can('manager') || !list.length;
+    if (sec.hidden) return;
+    const rows = (showAllCancelled ? list : list.slice(0, 8)).map((c) => {
+      const del = h('button', { class: 'btn line small', type: 'button', text: 'Delete', 'aria-label': `Delete the cancelled booking of ${c.guest}, ${c.ref}` });
+      del.addEventListener('click', async () => {
+        if (!confirm(`Delete the cancelled booking of ${c.guest}?${c.paid ? ` The ${FD.naira(c.paid)} kept from it comes off Earnings.` : ''} You cannot undo this from the dashboard.`)) return;
+        busy(del, true);
+        try { await (c.kind === 'service' ? A.manage.serviceRemove(c.id) : A.manage.remove(c.id, false)); say(`Booking ${c.ref} deleted.`); await A.refresh(); } catch (e) { say(e.message); busy(del, false); }
+      });
+      return h('div', { class: 'brow' }, h('div', {}, h('b', { text: `${c.guest}: ${c.what}` }),
+        h('small', { text: [`${FD.fmtDay(c.from)}${c.to !== c.from ? ' to ' + FD.fmtDay(c.to) : ''}`, 'ref ' + c.ref, `cancelled ${stamp(c.at)}${c.by ? ' by ' + c.by : ''}`, c.reason, c.paid ? FD.naira(c.paid) + ' kept' : 'no money kept'].filter(Boolean).join(' · ') })), del);
+    });
+    if (!showAllCancelled && list.length > 8) rows.push(h('div', { class: 'brow' }, link(`Show all ${list.length}`, () => { showAllCancelled = true; renderCancelled(); })));
+    $('#clist').replaceChildren(...rows);
   };
 
   /* ---------- blocked rooms ---------- */
@@ -565,7 +735,8 @@
       stays: r.totals.stays, last_room_type: (r.stays[0] || {}).room_type } }); }).catch(() => {});
   }
   if ($('#svcFilter')) $('#svcFilter').addEventListener('change', renderServices);
-  window.addEventListener('alejo:data', () => { renderBlocks(); renderServices(); });
+  window.addEventListener('alejo:data', () => { renderBlocks(); renderServices(); renderCancelled(); });
+  renderCancelled();
   renderBlocks();
   renderServices();
 })();

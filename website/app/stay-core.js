@@ -21,6 +21,46 @@
     return { state: paid >= total ? 'paid' : paid > 0 ? 'part' : 'unpaid', paid, total, balance, pct: Math.min(100, Math.round((paid / total) * 100)) };
   };
 
+  // dates and nights: 19 nights from a check-in date gives the check-out date
+  const addDays = (day, n) => new Date(Date.parse(day + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+  const nightsBetween = (from, to) => Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86400000);
+
+  // One room's price a night, from an agreed price (mode 'price') or a percentage off (mode 'percent'). The database does the same sums
+  // (sql/045): an agreed price is kept exactly; a percentage is rounded to the whole naira. ok: false when the figure cannot be used.
+  const discounted = (list, mode, value) => {
+    const blank = value === '' || value == null, v = Number(value);
+    list = Number(list) || 0;
+    if (blank) return { ok: true, rate: list, percent: 0, price: null };
+    if (mode === 'price') {
+      const price = Math.round(v * 100) / 100;
+      if (!(price >= 0) || !(list > 0) || price > list) return { ok: false, rate: list, percent: 0, price };
+      return { ok: true, rate: price, percent: Math.round((1 - price / list) * 10000) / 100, price };
+    }
+    if (!(v >= 0 && v <= 100)) return { ok: false, rate: list, percent: 0, price: null };
+    return { ok: true, rate: v > 0 ? Math.round(list * (1 - v / 100)) : list, percent: v, price: null };
+  };
+  // several rooms on one booking: lines = [{ type, qty, mode, value }], types = [{ name, rate }]
+  const quote = (lines, types, nights) => {
+    const rows = lines.map((l) => {
+      const list = ((types || []).find((t) => t.name === l.type) || {}).rate || 0, qty = Math.max(0, Math.floor(Number(l.qty) || 0)), d = discounted(list, l.mode, l.value);
+      return Object.assign({ type: l.type, qty, list, total: Math.round(d.rate * qty * Math.max(0, nights) * 100) / 100 }, d);
+    });
+    return { rows, rooms: rows.reduce((s, r) => s + r.qty, 0), total: Math.round(rows.reduce((s, r) => s + r.total, 0) * 100) / 100, ok: rows.every((r) => r.ok && r.qty >= 1) };
+  };
+
+  // the rooms booked with this one (sql/045 group, or one website booking), this one included
+  const group = (b, all) => {
+    const rooms = (all || []).filter((x) => x.id !== b.id && ((b.groupId && x.groupId === b.groupId) || (b.webRef && x.webRef === b.webRef)));
+    return [b].concat(rooms);
+  };
+  const money = (rooms) => {
+    const sum = (k) => Math.round(rooms.reduce((s, x) => s + (Number(x[k]) || 0), 0) * 100) / 100;
+    const total = sum('total'), paid = sum('paid');
+    return { total, paid, balance: Math.max(0, Math.round((total - paid) * 100) / 100) };
+  };
+  // a manager or the owner undoes any payment; front desk only one they recorded themselves today (the database enforces it)
+  const canUndo = (p, me, today) => !!me && (['manager', 'owner', 'admin'].includes(me.role) || (!!p.by && p.by.toLowerCase() === String(me.email || '').toLowerCase() && p.day === today));
+
   // how money came in, in the words the desk uses
   const METHOD_NAMES = { cash: 'Cash', transfer: 'Bank transfer', 'bank transfer': 'Bank transfer', pos: 'POS / card', flutterwave: 'Flutterwave', other: 'Other' };
   const methodName = (m) => METHOD_NAMES[String(m || '').toLowerCase()] || String(m || '');
@@ -83,6 +123,6 @@
   // the selection must always be a stay that is on screen: keep it if it still is, else the first one
   const keepSelection = (ids, current) => (ids.includes(current) ? current : ids[0] || null);
 
-  const api = { STEPS, primary, pay, methodName, paidWith, website, note, steps, neighbour, keepSelection, deadlineMinutes, minutesOf, overdue, GRACE };
+  const api = { STEPS, primary, pay, addDays, nightsBetween, discounted, quote, group, money, canUndo, methodName, paidWith, website, note, steps, neighbour, keepSelection, deadlineMinutes, minutesOf, overdue, GRACE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.AlejoStay = api;
 })(typeof window !== 'undefined' ? window : globalThis);

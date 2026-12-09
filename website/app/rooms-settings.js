@@ -62,7 +62,7 @@
     const f = {
       name: input({ type: 'text', required: true, maxlength: 60, autocomplete: 'off', value: rt ? rt.name : '', placeholder: 'For example Standard Room' }),
       total: input({ type: 'number', min: '0', max: '2000', step: '1', required: true, inputmode: 'numeric', value: rt ? String(rt.total) : '' }),
-      rate: input({ type: 'number', min: '0', step: '50', required: true, inputmode: 'numeric', value: rt ? String(rt.rate) : '' }),
+      rate: input({ type: 'number', min: '0', step: 'any', required: true, inputmode: 'decimal', value: rt ? String(rt.rate) : '' }),
       desc: input({ type: 'text', maxlength: 300, autocomplete: 'off', value: rt && rt.description ? rt.description : '', placeholder: 'Optional, for staff' }),
     };
     const err = h('p', { class: 'merr', role: 'alert' });

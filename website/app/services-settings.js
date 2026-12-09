@@ -56,7 +56,7 @@
   const edit = (s) => {
     const f = {
       name: input({ type: 'text', required: true, maxlength: 80, autocomplete: 'off', value: s ? s.name : '' }),
-      price: input({ type: 'number', min: '0', step: '100', required: true, inputmode: 'numeric', value: s ? String(s.price) : '' }),
+      price: input({ type: 'number', min: '0', step: 'any', required: true, inputmode: 'decimal', value: s ? String(s.price) : '' }),
       unit: h('select', { class: 'minput' }, Object.keys(UNIT_LABEL).map((u) => h('option', Object.assign({ value: u, text: UNIT_LABEL[u] }, (s ? s.unit : 'per_event') === u ? { selected: true } : {})))),
       excl: h('input', Object.assign({ type: 'checkbox' }, s && s.exclusive ? { checked: true } : {})),
       notes: input({ type: 'text', maxlength: 300, autocomplete: 'off', value: s && s.notes ? s.notes : '', placeholder: 'Optional, for staff' }),

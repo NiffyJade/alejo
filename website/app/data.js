@@ -12,7 +12,8 @@
   const total = (b) => nights(b) * RATES[b.type];
   const fmtDay = (s) => new Date(s + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
   const NGN = new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN', maximumFractionDigits: 0 });
-  const naira = (n) => NGN.format(n);
+  const KOBO = new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const naira = (n) => (Math.round(Number(n) * 100) % 100 ? KOBO : NGN).format(n);   // kobo only when there is some
 
   // stage: 0 booked, 1 reminder sent, 2 checked in, 3 checkout reminder sent, 4 checked out, 5 thanked
   const bookings = [

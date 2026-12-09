@@ -40,6 +40,25 @@ const two = [stay({ id: 'a', webPay: 'flutterwave', webRef: 'x', paid: 60000 }),
 eq('money on one room of a website booking covers its other rooms, and says so', [S.website(two[1], two).confirmed, /another of its rooms/.test(S.website(two[1], two).text)], [true, true]);
 eq('but not another website booking', S.website(two[2], two).confirmed, false);
 
+// nights, agreed prices and several rooms (sql/045)
+eq('19 nights from a check-in gives the check-out date', S.addDays('2026-12-09', 19), '2026-12-28');
+eq('across a month and a year end', [S.addDays('2026-12-31', 1), S.nightsBetween('2026-12-20', '2027-01-08')], ['2027-01-01', 19]);
+eq('an agreed price is kept and the percentage worked out', S.discounted(30750, 'price', '25325'), { ok: true, rate: 25325, percent: 17.64, price: 25325 });
+eq('any amount is accepted, kobo too', [S.discounted(100000, 'price', '350').rate, S.discounted(120000, 'price', '99999.5').rate], [350, 99999.5]);
+eq('a percentage rounds to the whole naira', S.discounted(41750, 'percent', '15'), { ok: true, rate: 35488, percent: 15, price: null });
+eq('no figure means the normal price', S.discounted(30750, 'price', ''), { ok: true, rate: 30750, percent: 0, price: null });
+eq('a price above the normal one, or below zero, is not usable', [S.discounted(30750, 'price', 31000).ok, S.discounted(30750, 'price', -1).ok, S.discounted(30750, 'percent', 101).ok], [false, false, false]);
+const TY = [{ name: 'Studio', rate: 30750 }, { name: 'Apartment', rate: 120000 }];
+const q = S.quote([{ type: 'Studio', qty: 2, mode: 'price', value: '25325' }, { type: 'Apartment', qty: '1', mode: 'percent', value: '' }], TY, 19);
+eq('several room types add up', [q.rooms, q.total, q.ok, q.rows[0].total], [3, 19 * (25325 * 2 + 120000), true, 962350]);
+eq('a line with no rooms is not ready', S.quote([{ type: 'Studio', qty: 0, mode: 'percent', value: '' }], TY, 2).ok, false);
+const G = [stay({ id: 'a', groupId: 'g', total: 1000, paid: 1000 }), stay({ id: 'b', groupId: 'g', total: 500, paid: 175 }), stay({ id: 'c', total: 9 }), stay({ id: 'd', groupId: 'h', total: 9 })];
+eq('rooms booked together are found, others are not', S.group(G[1], G).map((x) => x.id), ['b', 'a']);
+eq('a single room is a group of one', S.group(G[2], G).map((x) => x.id), ['c']);
+eq('the money of the whole booking', S.money(S.group(G[0], G)), { total: 1500, paid: 1175, balance: 325 });
+const desk = { role: 'staff', email: 'desk@h.com' };
+eq('front desk undoes only their own payment of today; a manager any', [S.canUndo({ by: 'desk@h.com', day: T }, desk, T), S.canUndo({ by: 'desk@h.com', day: '2026-11-23' }, desk, T), S.canUndo({ by: 'other@h.com', day: T }, desk, T), S.canUndo({ by: '', day: T }, desk, T), S.canUndo({ by: 'x@h.com', day: '2026-01-01' }, { role: 'manager' }, T)], [true, false, false, false, true]);
+
 // the stay code note
 eq('a guest on Telegram is told when the code arrives', S.note(stay({ linked: true })).tone, 'info');
 eq('demo stays without a "linked" flag count as on Telegram', S.note(stay({})).tone, 'info');
