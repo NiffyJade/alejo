@@ -39,6 +39,7 @@
   if (qs.get('expired')) err.textContent = 'Your session ended. Please sign in again.';
   else if (qs.get('why')) err.textContent = qs.get('why').slice(0, 160);
   if (window.Alejo && window.Alejo.signedIn()) location.replace('/app/index.html');
+  if (window.Alejo) window.Alejo.revealable(document.getElementById('pw'));
   document.getElementById('loginForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const btn = document.getElementById('loginBtn');

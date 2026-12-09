@@ -362,6 +362,13 @@ body[data-page="login"] { background: var(--ink); }
 .login-err { color: var(--negative); font-size: 14px; }
 .login-err:empty { display: none; }
 .login .back-link { font-size: 13px; color: var(--muted); text-decoration: underline; }
+/* password box with its Show / Hide button (sign-in, and choosing a new password) */
+.pwrap { position: relative; display: grid; }
+.pwrap > input { width: 100%; min-width: 0; padding-right: 72px; }
+.pwshow { position: absolute; right: 4px; top: 3px; bottom: 3px; min-width: 60px; border: 0; border-radius: 11px; background: none; color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+@media (hover: hover) and (pointer: fine) { .pwshow:hover { background: var(--active); } }
+.pwrap > input::-ms-reveal { display: none; }          /* Edge draws its own eye, which would be a second one */
+.mfield > label { font-size: 13px; font-weight: 600; }
 
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 16px); max-width: min(92vw, 480px); padding: 14px 22px; background: var(--ink); color: #fff; border-radius: 999px; font-size: 15px; opacity: 0; pointer-events: none; transition: opacity 200ms, transform 200ms; z-index: 80; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }

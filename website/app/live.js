@@ -284,6 +284,18 @@
     servicePay: (id, amount, method, note) => call('staff_service_payment', { p_id: id, p_amount: amount, p_method: method || null, p_note: note || null }),
   };
 
+  /* ---------- a Show / Hide button inside a password box, so people can check what they typed (call once the box is in its form) ---------- */
+  const revealable = (input) => {
+    const wrap = document.createElement('div'), b = document.createElement('button');
+    wrap.className = 'pwrap'; b.type = 'button'; b.className = 'pwshow'; b.setAttribute('aria-controls', input.id);
+    const set = (show) => { input.type = show ? 'text' : 'password'; b.textContent = show ? 'Hide' : 'Show'; b.setAttribute('aria-label', (show ? 'Hide' : 'Show') + ' password'); };
+    input.setAttribute('spellcheck', 'false'); input.setAttribute('autocapitalize', 'none'); input.setAttribute('autocorrect', 'off');   // while shown it is an ordinary box
+    b.addEventListener('mousedown', (e) => e.preventDefault());                       // the typing cursor (and a phone's keyboard) stays put
+    b.addEventListener('click', () => set(input.type === 'password'));
+    if (input.form) input.form.addEventListener('submit', () => set(false));          // hidden again once sent
+    input.before(wrap); wrap.append(input, b); set(false);
+  };
+
   /* ---------- passwords: a one-time password must be replaced at first sign-in; anyone can change theirs later ---------- */
   const claims = async () => { try { return JSON.parse(atob((await token()).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); } catch (e) { return {}; } };
   const putPassword = async (password) => {
@@ -300,11 +312,12 @@
     const done = (ok) => { try { dlg.close(); } catch (e) { /* not open */ } dlg.remove(); resolve(ok); };
     if (!forced) { const c = mk('button', 'btn line small', 'Close'); c.type = 'button'; c.addEventListener('click', () => done(false)); head.append(c); }
     const form = mk('form', 'msec'); form.style.padding = '16px 20px 20px';
-    const field = (label, id) => { const l = mk('label', 'mfield'), i = mk('input', 'minput'); i.type = 'password'; i.id = id; i.setAttribute('autocomplete', 'new-password'); i.required = true; l.append(mk('span', '', label), i); return [l, i]; };
+    const field = (label, id) => { const box = mk('div', 'mfield'), l = mk('label', '', label), i = mk('input', 'minput'); i.type = 'password'; i.id = id; l.htmlFor = id; i.setAttribute('autocomplete', 'new-password'); i.required = true; box.append(l, i); return [box, i]; };
     const [l1, p1] = field('New password', 'pw1'), [l2, p2] = field('Type it again', 'pw2');
     const err = mk('p', 'merr'); err.setAttribute('role', 'alert');
     const go = mk('button', 'btn', 'Save password'); go.type = 'submit';
     form.append(mk('p', 'mhint', forced ? 'You signed in with a one-time password. Choose a password only you know (at least 10 characters) to carry on.' : 'Choose a new password (at least 10 characters).'), l1, l2, err, go);
+    revealable(p1); revealable(p2);
     form.addEventListener('submit', async (e) => {
       e.preventDefault(); err.textContent = '';
       if (p1.value.length < 10) { err.textContent = 'Use at least 10 characters.'; return; }
@@ -323,7 +336,7 @@
   // Earnings: the owner, or a manager once the owner has switched it on for managers (the database checks the same rule: can_see_earnings)
   const seesEarnings = async () => Alejo.can('owner') || (Alejo.can('manager') && (await rest('rpc/can_see_earnings', { method: 'POST', body: JSON.stringify({ p_hotel: HOTEL.id }) }).catch(() => false)) === true);
   const Alejo = {
-    live: false, me: null, denied: false,
+    live: false, me: null, denied: false, revealable,
     can: (min) => !!Alejo.me && (RANK[Alejo.me.role] || 0) >= (RANK[min] || 99),
     signedIn: () => !!store.get(),
     async signIn(email, password) { store.set(await authCall('password', { email, password })); },
