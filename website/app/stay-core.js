@@ -79,6 +79,23 @@
     const total = sum('total'), paid = sum('paid');
     return { total, paid, balance: Math.max(0, Math.round((total - paid) * 100) / 100) };
   };
+  // The guest slip: rooms that are the same in every way a guest cares about (type, room number, dates, price) are one line with their
+  // references listed; anything different is its own line. slipShared is the dates every room has in common, or null when they differ.
+  const slipLines = (rooms) => {
+    const seen = new Map(), out = [];
+    (rooms || []).forEach((x) => {
+      const key = [x.type, x.roomNo || '', x.in, x.out, x.listRate, x.total].join('|');
+      let g = seen.get(key);
+      if (!g) { g = { type: x.type, roomNo: x.roomNo || '', in: x.in, out: x.out, nights: x.nights, listRate: Number(x.listRate) || 0, discount: x.discount || 0, qty: 0, total: 0, refs: [] }; seen.set(key, g); out.push(g); }
+      g.qty += 1; g.total = Math.round((g.total + (Number(x.total) || 0)) * 100) / 100; g.refs.push(x.ref);
+    });
+    return out.map((g) => Object.assign(g, { gross: Math.round(g.listRate * g.nights * g.qty * 100) / 100 }));
+  };
+  const slipShared = (rooms) => {
+    const r = rooms || [];
+    return r.length && r.every((x) => x.in === r[0].in && x.out === r[0].out) ? { in: r[0].in, out: r[0].out, nights: r[0].nights } : null;
+  };
+
   // a manager or the owner undoes any payment; front desk only one they recorded themselves today (the database enforces it)
   const canUndo = (p, me, today) => !!me && (['manager', 'owner', 'admin'].includes(me.role) || (!!p.by && p.by.toLowerCase() === String(me.email || '').toLowerCase() && p.day === today));
 
@@ -144,6 +161,6 @@
   // the selection must always be a stay that is on screen: keep it if it still is, else the first one
   const keepSelection = (ids, current) => (ids.includes(current) ? current : ids[0] || null);
 
-  const api = { STEPS, primary, pay, addDays, nightsBetween, discounted, quote, needs, group, money, canUndo, methodName, paidWith, website, note, steps, neighbour, keepSelection, deadlineMinutes, minutesOf, overdue, GRACE };
+  const api = { STEPS, primary, pay, addDays, nightsBetween, discounted, quote, needs, slipLines, slipShared, group, money, canUndo, methodName, paidWith, website, note, steps, neighbour, keepSelection, deadlineMinutes, minutesOf, overdue, GRACE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.AlejoStay = api;
 })(typeof window !== 'undefined' ? window : globalThis);

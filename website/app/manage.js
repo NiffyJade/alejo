@@ -656,6 +656,7 @@
     const row = (k, v, cls) => h('div', { class: 'slip-row ' + (cls || '') }, h('span', { text: k }), h('span', { text: v }));
     const rule = () => h('hr', { class: 'slip-rule' });
     const rooms = ST.group(b, FD.bookings), many = rooms.length > 1, all = ST.money(rooms), owed = all.balance;
+    const shared = ST.slipShared(rooms), lines = ST.slipLines(rooms);
     const sign = (label) => h('div', { class: 'slip-sign' }, h('b', { text: label }), h('div', { class: 'slip-line', text: 'Guest signature' }),
       h('div', { class: 'slip-meta' }, h('span', { text: 'Date and time:' }), h('span', { class: 'slip-fill' })), h('div', { class: 'slip-meta' }, h('span', { text: 'Staff:' }), h('span', { class: 'slip-fill' })));
     return h('div', { class: 'slip' },
@@ -664,11 +665,14 @@
       rule(), row('GUEST SLIP', 'Ref ' + b.ref, 'strong'), rule(),
       row('Guest', b.guest), b.phone ? row('Phone', b.phone) : null,
       row(many ? 'Rooms' : 'Room', many ? String(rooms.length) : `${b.type}${b.roomNo ? ' ' + b.roomNo : ''}`),
-      row('Check-in', FD.fmtDay(b.in) + ' ' + b.in.slice(0, 4)), row('Check-out', FD.fmtDay(b.out) + ' ' + b.out.slice(0, 4)), row('Nights', String(b.nights)), rule(),
-      rooms.map((x) => [
-        many ? row(`${x.type}${x.roomNo ? ' ' + x.roomNo : ''}`, 'Ref ' + x.ref) : null,
-        row(`${x.nights} × ${FD.naira(x.listRate)}`, FD.naira(x.listRate * x.nights)),
-        x.total < x.listRate * x.nights ? row(`Discount ${pct(x.discount)}%`, '−' + FD.naira(money0(x.listRate * x.nights - x.total))) : null]),
+      // one set of dates at the top when every room has them; otherwise each line below carries its own
+      shared ? [row('Check-in', FD.fmtDay(shared.in) + ' ' + shared.in.slice(0, 4)), row('Check-out', FD.fmtDay(shared.out) + ' ' + shared.out.slice(0, 4)), row('Nights', String(shared.nights))] : null, rule(),
+      lines.map((g) => [
+        many ? row(`${g.qty > 1 ? g.qty + ' × ' : ''}${g.type}${g.roomNo ? ' ' + g.roomNo : ''}`, FD.naira(g.gross)) : null,
+        many ? h('div', { class: 'slip-sub', text: `${plural(g.nights, 'night', 'nights')} × ${FD.naira(g.listRate)}${g.qty > 1 ? ` × ${g.qty} rooms` : ''}${shared ? '' : `, ${FD.fmtDay(g.in)} to ${FD.fmtDay(g.out)}`}` })
+          : row(`${plural(g.nights, 'night', 'nights')} × ${FD.naira(g.listRate)}`, FD.naira(g.gross)),
+        many ? h('div', { class: 'slip-sub', text: `${g.refs.length > 1 ? 'Refs' : 'Ref'} ${g.refs.join(', ')}` }) : null,
+        g.total < g.gross ? row(`Discount ${pct(g.discount)}%`, '−' + FD.naira(money0(g.gross - g.total))) : null]),
       row('TOTAL', FD.naira(all.total), 'strong'), row('Paid', FD.naira(all.paid)),
       row(owed > 0 ? 'BALANCE' : 'PAID IN FULL', owed > 0 ? FD.naira(owed) : '✓', 'strong'), rule(),
       row('ID checked', '[  ] Yes   Type: ______'), rule(),

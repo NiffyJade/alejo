@@ -61,6 +61,13 @@ eq('an arrival that is not a real day is not usable', ['soon', '2026-02-31', '10
 eq('rooms of one type that overlap are all needed at once; others are not', S.needs(qa.rows), [2, 1, 1]);
 eq('two stays in a row need one room at a time', S.needs(S.quote([{ type: 'Studio', qty: 1, mode: 'percent', value: '' }, { type: 'Studio', qty: 1, mode: 'percent', value: '', checkIn: '2026-12-12' }], TY, 2, '2026-12-10').rows), [1, 1]);
 eq('overlapping stays of the same type add up', S.needs(S.quote([{ type: 'Studio', qty: 2, mode: 'percent', value: '' }, { type: 'Studio', qty: 1, mode: 'percent', value: '', checkIn: '2026-12-11' }], TY, 2, '2026-12-10').rows), [3, 3]);
+const sl = (id, type, rate, total, o) => Object.assign({ id, ref: id.toUpperCase(), type, roomNo: '', in: '2026-12-09', out: '2026-12-12', nights: 3, listRate: rate, total, discount: 0 }, o || {});
+const SR = [sl('a1', '1 Bed Apartment', 120000, 360000), sl('d1', 'Delad Room', 51750, 155250), sl('d2', 'Delad Room', 51750, 155250), sl('a2', '1 Bed Apartment', 120000, 360000)];
+const SL = S.slipLines(SR);
+eq('the slip joins identical rooms into one line with all their references', SL.map((g) => [g.qty, g.type, g.gross, g.total, g.refs]), [[2, '1 Bed Apartment', 720000, 720000, ['A1', 'A2']], [2, 'Delad Room', 310500, 310500, ['D1', 'D2']]]);
+eq('rooms with another number of nights, a room number or a price stay on their own line', S.slipLines([sl('a', 'Studio', 30000, 90000), sl('b', 'Studio', 30000, 150000, { out: '2026-12-14', nights: 5 }), sl('c', 'Studio', 30000, 90000, { roomNo: '204' }), sl('d', 'Studio', 30000, 81000, { discount: 10 })]).map((g) => g.qty), [1, 1, 1, 1]);
+eq('a discount is kept on the line', S.slipLines([sl('a', 'Studio', 30000, 81000, { discount: 10 }), sl('b', 'Studio', 30000, 81000, { discount: 10 })]).map((g) => [g.qty, g.gross, g.total, g.discount]), [[2, 180000, 162000, 10]]);
+eq('the slip shows one set of dates only when every room has them', [S.slipShared(SR), S.slipShared([sl('a', 'Studio', 1, 1), sl('b', 'Studio', 1, 1, { out: '2026-12-14', nights: 5 })])], [{ in: '2026-12-09', out: '2026-12-12', nights: 3 }, null]);
 eq('the same nights everywhere is not mixed', S.quote([{ type: 'Studio', qty: 1, mode: 'percent', value: '', nights: '3' }, { type: 'Apartment', qty: 1, mode: 'percent', value: '' }], TY, 3).mixed, false);
 eq('nights that are zero, fractional or past 90 are not usable', ['0', '1.5', '91', 'abc'].map((n) => S.quote([{ type: 'Studio', qty: 1, mode: 'percent', value: '', nights: n }], TY, 3).ok), [false, false, false, false]);
 const G = [stay({ id: 'a', groupId: 'g', total: 1000, paid: 1000 }), stay({ id: 'b', groupId: 'g', total: 500, paid: 175 }), stay({ id: 'c', total: 9 }), stay({ id: 'd', groupId: 'h', total: 9 })];
