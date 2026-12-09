@@ -178,7 +178,12 @@ Deno.serve(async (req) => {
       if (!(await allow("booking", "server", 40, 40, 60))) return json({ error: "Too many bookings in an hour." }, 429);
       const { data, error } = await db.rpc("website_book", { p_hotel: hotel.id, ...bookingArgs(body) });
       if (error) throw new Error("website_book: " + error.message);
-      if (data?.ok && !data.duplicate) await tellStaff(hotel, "🌐 " + data.alert + "\nIt is in your Alejo Inbox.");
+      if (data?.ok && !data.duplicate) {
+        // Flutterwave may have reported the money before the booking arrived (sql/048): say so, or staff would go and check
+        const { data: confirmed } = await db.rpc("flw_status", { p_hotel: hotel.id, p_ref: clip(body.reference, 80) });
+        const paid = Number(confirmed) > 0 ? "\n✅ Flutterwave has confirmed " + money(confirmed) + " and it is recorded on the booking: nothing to check." : "";
+        await tellStaff(hotel, "🌐 " + data.alert + paid + "\nIt is in your Alejo Inbox.");
+      }
       return json({ ok: !!data?.ok, booked: !!data?.booked, reason: data?.reason ?? null, duplicate: !!data?.duplicate });
     }
 
