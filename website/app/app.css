@@ -574,8 +574,6 @@ body { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-ins
 .mpart { display: grid; gap: 12px; padding-top: 18px; border-top: 1px solid var(--rule); }
 .mpart:first-child { padding-top: 0; border-top: 0; }
 .msec .mpart > h3 { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
-.mmore > summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--ink); padding: 4px 0; }
-.mmore[open] > summary { margin-bottom: 10px; }
 /* a text button inside a dialog (Undo, Remove, Not them). The sidebar's .web-link is made for a dark background. */
 .mlink { background: none; border: 0; padding: 2px 0; font: inherit; font-size: 14px; font-weight: 600; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .mlink[hidden], select.minput[hidden] { display: none; }

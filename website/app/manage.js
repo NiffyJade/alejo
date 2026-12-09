@@ -227,8 +227,6 @@
       return { el, update: () => { clearTimeout(timer); timer = setTimeout(run, 200); } };
     })();
     const price = h('p', { class: 'mprice', 'aria-live': 'polite' });
-    const moreSum = h('summary', {});
-    const sourceNote = () => { moreSum.textContent = `More details: source (${f.source.selectedOptions[0].textContent}) and room number`; };
     const results = h('div', { class: 'mresults' });
     const chip = h('p', { class: 'mchip', hidden: true });
     const reasonField = field('Reason for the discount', f.dreason);
@@ -256,7 +254,6 @@
         l.priceNote.textContent = r.ok && r.list ? `${FD.naira(r.rate)} a night${r.rate < r.list ? `, instead of ${FD.naira(r.list)}` : ''}` : '';
         l.datesNote.textContent = r.ci && r.co && r.nightsOk && r.checkInOk ? `Arrives ${FD.fmtDay(r.ci)}, leaves ${FD.fmtDay(r.co)} (${plural(r.nights, 'night', 'nights')}).` : '';
       });
-      sourceNote();
       reasonField.hidden = !q.rows.some((r) => r.ok && r.rate < r.list);
       roomField.hidden = q.rooms > 1;                              // with several rooms, each number is set on its own stay
       submit.textContent = q.rooms > 1 ? `Create booking for ${q.rooms} rooms` : 'Create booking';
@@ -308,7 +305,6 @@
     f.co.addEventListener('change', () => sync('co'));
     f.nights.addEventListener('input', () => sync('nights'));
     f.paid.addEventListener('input', () => updatePrice());
-    f.source.addEventListener('change', () => sourceNote());
 
     const clearPick = () => { picked = null; chip.hidden = true; };
     const pick = (g) => {
@@ -386,7 +382,7 @@
         reasonField),
       part('Summary', price, avail.el),
       part('Payment', h('div', { class: 'mgrid' }, field('Amount paid so far (₦)', f.paid, 'One amount covers all the rooms.'), field('Payment method', f.method)),
-        h('details', { class: 'mmore' }, moreSum, h('div', { class: 'mgrid' }, field('Source', f.source), roomField)),
+        h('div', { class: 'mgrid' }, field('Source', f.source), roomField),
         nowRow),
       h('div', { class: 'mact' }, submit, h('button', { class: 'btn line', type: 'button', onclick: () => dlg.close(), text: 'Cancel' })), err);
     addLine();
