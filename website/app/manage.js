@@ -202,6 +202,7 @@
       dreason: input({ type: 'text', maxlength: 200, autocomplete: 'off', placeholder: 'Optional, for example regular guest' }),
     };
     const nowRow = h('label', { class: 'mcheck' }, f.now, 'The guest is here now: check them in');
+    const part = (title, ...kids) => h('section', { class: 'mpart' }, h('h3', { text: title }), kids);
     // Free rooms, kept current as the dates or rooms change. When every room has the booking's dates it is one line for all room types;
     // when some have their own dates it checks each room line on its own dates (rooms of a type that overlap are counted together).
     const avail = (() => {
@@ -226,6 +227,8 @@
       return { el, update: () => { clearTimeout(timer); timer = setTimeout(run, 200); } };
     })();
     const price = h('p', { class: 'mprice', 'aria-live': 'polite' });
+    const moreSum = h('summary', {});
+    const sourceNote = () => { moreSum.textContent = `More details: source (${f.source.selectedOptions[0].textContent}) and room number`; };
     const results = h('div', { class: 'mresults' });
     const chip = h('p', { class: 'mchip', hidden: true });
     const reasonField = field('Reason for the discount', f.dreason);
@@ -248,6 +251,12 @@
         if (paid > 0) out.push(paid > q.total ? `They are paying ${FD.naira(money0(paid - q.total))} more than the total.` : paid === q.total ? 'Paid in full.' : `Balance ${FD.naira(money0(q.total - paid))}.`);
       }
       price.textContent = out.join('\n');
+      q.rows.forEach((r, i) => {
+        const l = lines[i];
+        l.priceNote.textContent = r.ok && r.list ? `${FD.naira(r.rate)} a night${r.rate < r.list ? `, instead of ${FD.naira(r.list)}` : ''}` : '';
+        l.datesNote.textContent = r.ci && r.co && r.nightsOk && r.checkInOk ? `Arrives ${FD.fmtDay(r.ci)}, leaves ${FD.fmtDay(r.co)} (${plural(r.nights, 'night', 'nights')}).` : '';
+      });
+      sourceNote();
       reasonField.hidden = !q.rows.some((r) => r.ok && r.rate < r.list);
       roomField.hidden = q.rooms > 1;                              // with several rooms, each number is set on its own stay
       submit.textContent = q.rooms > 1 ? `Create booking for ${q.rooms} rooms` : 'Create booking';
@@ -256,13 +265,25 @@
     const addLine = () => {
       const type = select(FD.roomTypes.map((r) => [r.name, `${r.name}, ${FD.naira(r.rate)}`]));
       const qty = input({ type: 'number', required: true, min: '1', max: '30', step: '1', value: '1', inputmode: 'numeric' });
-      const nights = input({ type: 'number', min: '1', max: String(MAX_NIGHTS), step: '1', inputmode: 'numeric', placeholder: 'same', 'aria-label': 'Nights for this room type, blank for the same as the booking' });
-      const arrives = input({ type: 'date', min: t0, 'aria-label': 'Day these rooms arrive, blank for the booking check-in' });
+      const nights = input({ type: 'number', min: '1', max: String(MAX_NIGHTS), step: '1', inputmode: 'numeric', 'aria-label': 'How many nights these rooms stay' });
+      const arrives = input({ type: 'date', min: t0, 'aria-label': 'Day these rooms arrive' });
       const d = discountPair(() => listOf(type.value), () => updatePrice());
-      const line = { type, qty, nights, arrives, d };
-      line.remove = link('Remove this room type', () => { lines.splice(lines.indexOf(line), 1); line.el.remove(); lines[0].remove.hidden = lines.length < 2; updatePrice(); });
-      line.el = h('div', { class: 'mroom' }, field('Room type', type), field('How many', qty), field('Agreed price a night (₦)', d.price), field('Discount (%)', d.percent),
-        field('Arrives', arrives), field('Nights', nights), h('small', { class: 'mhint mroomnote', text: 'Leave Arrives and Nights blank for the same dates as the booking. Fill them in when these rooms come on another day or stay longer or shorter.' }), line.remove);
+      const line = { type, qty, nights, arrives, d, priceNote: h('span', {}), datesNote: h('small', { class: 'mhint' }) };
+      // rare cases stay out of sight until asked for; closing one puts the room back on the booking's dates or the normal price
+      const datesBtn = link('Different dates for this room', () => line.setDates(true));
+      const priceBtn = link('Change the price', () => line.setPrice(true));
+      const datesPanel = h('div', { class: 'mpanel', hidden: true }, h('div', { class: 'mgrid' }, field('This room arrives', arrives, 'Leave blank for the booking check-in.'), field('Stays (nights)', nights, 'Leave blank for the booking nights.')),
+        line.datesNote, link('Same dates as the booking', () => line.setDates(false)));
+      const pricePanel = h('div', { class: 'mpanel', hidden: true }, h('div', { class: 'mgrid' }, field('Agreed price a night (₦)', d.price), field('Discount (%)', d.percent)),
+        link('Use the normal price', () => line.setPrice(false)));
+      line.setDates = (on) => { datesPanel.hidden = !on; datesBtn.hidden = on; if (on) arrives.focus(); else { arrives.value = ''; nights.value = ''; } updatePrice(); };
+      line.setPrice = (on) => { pricePanel.hidden = !on; priceBtn.hidden = on; if (on) d.price.focus(); else d.set('percent', ''); updatePrice(); };
+      line.remove = link('Remove this room', () => { lines.splice(lines.indexOf(line), 1); line.el.remove(); lines[0].remove.hidden = lines.length < 2; updatePrice(); });
+      line.el = h('div', { class: 'mroom' },
+        h('div', { class: 'mroom-main' }, field('Room type', type), field('Rooms', qty)),
+        h('p', { class: 'mroom-price' }, line.priceNote),
+        h('div', { class: 'mroom-opts' }, datesBtn, priceBtn, line.remove),
+        datesPanel, pricePanel);
       type.addEventListener('change', () => { d.mirror(); updatePrice(); });
       qty.addEventListener('input', updatePrice);
       nights.addEventListener('input', updatePrice);
@@ -287,6 +308,7 @@
     f.co.addEventListener('change', () => sync('co'));
     f.nights.addEventListener('input', () => sync('nights'));
     f.paid.addEventListener('input', () => updatePrice());
+    f.source.addEventListener('change', () => sourceNote());
 
     const clearPick = () => { picked = null; chip.hidden = true; };
     const pick = (g) => {
@@ -294,6 +316,7 @@
       const first = lines[0];
       if (g.last_room_type && FD.roomTypes.some((r) => r.name === g.last_room_type)) first.type.value = g.last_room_type;
       first.d.set('percent', Number(g.usual_discount) > 0 ? pct(g.usual_discount) : '');
+      first.setPrice(Number(g.usual_discount) > 0);
       chip.hidden = false;
       chip.replaceChildren(`Booking for ${g.name}, a returning guest${g.stays ? ` (${plural(g.stays, 'stay', 'stays')})` : ''}.${g.notes ? ' Note: ' + g.notes + '.' : ''} `,
         link('Not them', clearPick));
@@ -352,18 +375,19 @@
       });
     } },
       kindPicker('room'),
-      field('Returning guest?', f.find, 'Type part of their name or phone number and pick them: the form fills in.'),
-      results, chip,
-      h('div', { class: 'mgrid' },
-        field('Guest name', f.name), field('Phone number', f.phone, 'Used to find the guest again and to link Telegram later.')),
-      h('div', { class: 'mgrid three' }, field('Check-in', f.ci), field('Nights', f.nights), field('Check-out', f.co)),
-      box,
-      h('div', { class: 'mact' }, h('button', { class: 'btn line small', type: 'button', text: 'Add another room type', onclick: () => { addLine().type.focus(); updatePrice(); } })),
-      reasonField,
-      price,
-      h('div', { class: 'mgrid' }, field('Source', f.source), roomField),
-      h('div', { class: 'mgrid' }, field('Amount paid so far (₦)', f.paid, 'One amount covers all the rooms.'), field('Payment method', f.method)),
-      avail.el, nowRow,
+      part('Guest',
+        field('Returning guest?', f.find, 'Type part of their name or phone number and pick them: the form fills in.'),
+        results, chip,
+        h('div', { class: 'mgrid' }, field('Guest name', f.name), field('Phone number', f.phone, 'Used to find the guest again and to link Telegram later.'))),
+      part('Stay', h('div', { class: 'mgrid three' }, field('Check-in', f.ci), field('Nights', f.nights), field('Check-out', f.co)),
+        h('p', { class: 'mhint', text: 'Every room uses these dates unless you change a room below.' })),
+      part('Rooms', box,
+        h('div', { class: 'mact' }, h('button', { class: 'btn line small', type: 'button', text: '+ Add another room', onclick: () => { addLine().type.focus(); updatePrice(); } })),
+        reasonField),
+      part('Summary', price, avail.el),
+      part('Payment', h('div', { class: 'mgrid' }, field('Amount paid so far (₦)', f.paid, 'One amount covers all the rooms.'), field('Payment method', f.method)),
+        h('details', { class: 'mmore' }, moreSum, h('div', { class: 'mgrid' }, field('Source', f.source), roomField)),
+        nowRow),
       h('div', { class: 'mact' }, submit, h('button', { class: 'btn line', type: 'button', onclick: () => dlg.close(), text: 'Cancel' })), err);
     addLine();
     show('New booking', form);
