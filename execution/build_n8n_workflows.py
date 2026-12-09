@@ -379,11 +379,13 @@ return [{ json: { message: String((e && e.message) || e || 'unknown error').slic
     w.link(ctx, cerr, 1)
     w.chain(cerr, trouble, fail)
     bp = code(w, "Build prompt", booking_js("build_prompt.js"), (2020, -60))
+    # Answers normally take 1 to 5 seconds, so a call still waiting at 20 is stuck: try once more before handing the guest to staff.
     llm = w.add("Ask Cohere", "n8n-nodes-base.httpRequest", {
         "method": "POST", "url": "https://api.cohere.com/v2/chat",
         "authentication": "genericCredentialType", "genericAuthType": "httpHeaderAuth",
         "sendBody": True, "specifyBody": "json", "jsonBody": "={{ JSON.stringify($json.body) }}",
-        "options": {"timeout": 45000}}, (2240, -60), ver=4.2, creds=C["co"], onError="continueRegularOutput")
+        "options": {"timeout": 20000}}, (2240, -60), ver=4.2, creds=C["co"], onError="continueRegularOutput",
+        retryOnFail=True, maxTries=2, waitBetweenTries=1000)
     parse = code(w, "Parse AI", booking_js("parse_ai.js"), (2460, -60))
     plan = code(w, "Plan booking", booking_js("plan_booking.js"), (2680, -60))
     # bot_availability = room_availability + "the answer is ready" marker that stops the typing helper (no extra round trip)

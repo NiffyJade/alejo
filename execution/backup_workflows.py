@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_n8n_workflows as b  # noqa: E402  (reuses its n8n API helper and .env)
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")      # workflow names can hold characters the Windows console cannot print
 
 
 def backup(label):
