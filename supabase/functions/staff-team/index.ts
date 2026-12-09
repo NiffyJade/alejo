@@ -78,9 +78,12 @@ async function roleAt(email: string, hotelId: string): Promise<string | null> {
   return admin ? "admin" : (row ? row.role : null);
 }
 // The database's own team log (sql/038) cannot see who called this function, so the caller's email is filled in here.
-async function signLog(hotelId: string, email: string, caller: string) {
-  const { error } = await db.from("activity_log").update({ actor: caller }).eq("hotel_id", hotelId).eq("object_type", "team")
-    .ilike("object_id", likeEsc(email)).is("actor", null).gte("at", new Date(Date.now() - 60_000).toISOString());
+// What Alejo's own platform admin does is not kept in a hotel's log (sql/049): the line the database just wrote is removed instead.
+async function signLog(hotelId: string, email: string, caller: string, callerRole: string | null) {
+  const rows = db.from("activity_log");
+  const mine = (q: any) => q.eq("hotel_id", hotelId).eq("object_type", "team").ilike("object_id", likeEsc(email)).is("actor", null)
+    .gte("at", new Date(Date.now() - 60_000).toISOString());
+  const { error } = callerRole === "admin" ? await mine(rows.delete()) : await mine(rows.update({ actor: caller }));
   if (error) console.error("team: could not sign the log", error.message);
 }
 async function findLogin(email: string) {                    // the login (auth user) with this email, if any
@@ -142,14 +145,14 @@ Deno.serve(async (req) => {
       }                                                      // an existing login keeps its own password: the owner is never given it
       const { error } = await db.from("staff_users").insert({ hotel_id: hotelId, email, name, role });
       if (error) return json({ error: "Could not add the person." }, 400, origin);
-      await signLog(hotelId, email, caller);
+      await signLog(hotelId, email, caller, callerRole);
       console.log("team: added", email, role, "to", hotelId, "by", caller);
       return json({ ok: true, password, existing_login: !!existing }, 200, origin);
     }
     if (action === "set_role") {
       const { error } = await db.from("staff_users").update({ role }).eq("hotel_id", hotelId).ilike("email", likeEsc(email));
       if (error) return json({ error: "Could not change the role." }, 400, origin);
-      await signLog(hotelId, email, caller);
+      await signLog(hotelId, email, caller, callerRole);
       console.log("team: role of", email, "->", role, "at", hotelId, "by", caller);
       return json({ ok: true }, 200, origin);
     }
@@ -161,7 +164,7 @@ Deno.serve(async (req) => {
         const login = await findLogin(email);
         if (login) await db.auth.admin.deleteUser(login.id);
       }
-      await signLog(hotelId, email, caller);
+      await signLog(hotelId, email, caller, callerRole);
       console.log("team: removed", email, "from", hotelId, "by", caller);
       return json({ ok: true }, 200, origin);
     }
@@ -172,7 +175,7 @@ Deno.serve(async (req) => {
       const { error } = await db.auth.admin.updateUserById(login.id, { password, user_metadata: { ...(login.user_metadata ?? {}), must_change_password: true } });
       if (error) return json({ error: "Could not reset the password." }, 400, origin);
       const who = lowered.find((t) => t.email === email)?.name || email;      // the table has no trigger for a password, so it is logged here
-      await db.from("activity_log").insert({ hotel_id: hotelId, actor: caller, action: "team_changed", object_type: "team", object_id: email, summary: "Reset the password of " + who });
+      if (callerRole !== "admin") await db.from("activity_log").insert({ hotel_id: hotelId, actor: caller, action: "team_changed", object_type: "team", object_id: email, summary: "Reset the password of " + who });
       console.log("team: password reset for", email, "at", hotelId, "by", caller);
       return json({ ok: true, password }, 200, origin);
     }

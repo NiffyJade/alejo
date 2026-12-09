@@ -178,6 +178,26 @@ def main():
     st, out = team(tok["owner"], "remove", h1, email="nobody@example.invalid")
     check("removing someone who is not on the team is refused (404)", st == 404, (st, out))
 
+    # ---- Alejo's platform admin works on a hotel's team: it works, but nothing is written to that hotel's activity log (sql/049)
+    adm = EM("boss"); apw = PW(); make_login(adm, apw)
+    sa.run_sql(f"insert into platform_admins (email) values ('{adm}')")
+    atok = sign_in(adm, apw)
+    adm_hire = EM("admhire"); made_emails.append(adm_hire)
+    st, out = team(atok, "add", h1, name="Admin Hire", email=adm_hire, role="staff")
+    ap = out.get("password") if isinstance(out, dict) else None
+    check("a platform admin can add a person", st == 200 and ap and bool(sign_in(adm_hire, ap)), (st, out))
+    st, out = team(atok, "set_role", h1, email=adm_hire, role="manager")
+    check("...change a role", st == 200, (st, out))
+    st, out = team(atok, "reset_password", h1, email=adm_hire)
+    check("...reset a password", st == 200 and out.get("password"), (st, out))
+    st, out = team(atok, "remove", h1, email=adm_hire)
+    check("...and remove the person", st == 200 and not sa.run_sql(f"select 1 from staff_users where hotel_id = '{h1}' and email = '{adm_hire}'"), (st, out))
+    rows = sa.run_sql(f"select actor, summary from activity_log where hotel_id = '{h1}' and (object_id = '{adm_hire}' or actor = '{adm}')")
+    check("none of it is in the hotel's activity log", rows == [], rows)
+    st, out = team(tok["mgr"], "add", h1, name="Manager Hire", email=EM("mgrhire"), role="staff"); made_emails.append(EM("mgrhire"))
+    rows = sa.run_sql(f"select actor from activity_log where hotel_id = '{h1}' and object_id = '{EM('mgrhire')}'")
+    check("a manager's team change is still logged, with their name", st == 200 and [r["actor"] for r in rows] == [EM("mgr")], (st, rows))
+
 
 def cleanup():
     st, out = sa.auth_admin("GET", "/users?per_page=1000")
@@ -185,6 +205,7 @@ def cleanup():
         if u["email"].lower().startswith(TAG + "-") or u["email"].lower() in made_emails:
             sa.auth_admin("DELETE", f"/users/{u['id']}")
     mine = f"(select id from hotels where slug like '{TAG}-%')"
+    sa.run_sql(f"delete from platform_admins where email like '{TAG}-%'")
     sa.run_sql(f"delete from staff_users where hotel_id in {mine}")                   # first, so the team log is not written for a hotel that is going
     sa.run_sql(f"delete from activity_log where hotel_id in {mine}")
     sa.run_sql(f"delete from hotels where slug like '{TAG}-%'")
