@@ -39,14 +39,35 @@
     if (!(v >= 0 && v <= 100)) return { ok: false, rate: list, percent: 0, price: null };
     return { ok: true, rate: v > 0 ? Math.round(list * (1 - v / 100)) : list, percent: v, price: null };
   };
-  // several rooms on one booking: lines = [{ type, qty, mode, value }], types = [{ name, rate }]
-  const quote = (lines, types, nights) => {
+  // Several rooms on one booking: lines = [{ type, qty, mode, value, nights?, checkIn? }], types = [{ name, rate }], nights and checkIn = the booking's own.
+  // A line may arrive on a different day and/or stay a different number of nights (blank: the booking's own). With only an arrival day it
+  // stays as many nights as the booking; with only nights they count from the booking's check-in. The database does the same (sql/052).
+  const MAX_NIGHTS = 90;
+  const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || '') && new Date(d + 'T00:00:00Z').toISOString().slice(0, 10) === d;
+  const lineStay = (l, nights, checkIn) => {
+    const blankN = l.nights === '' || l.nights == null, blankD = l.checkIn === '' || l.checkIn == null;
+    const n = blankN ? Math.floor(Number(nights) || 0) : Number(l.nights);
+    const nightsOk = blankN || (Number.isInteger(n) && n >= 1 && n <= MAX_NIGHTS), checkInOk = blankD || isDay(l.checkIn);
+    const ci = blankD ? checkIn || '' : l.checkIn, co = ci && isDay(ci) && nightsOk && n > 0 ? addDays(ci, n) : '';
+    return { nights: n, own: !blankN || !blankD, nightsOk, checkInOk, ci, co };
+  };
+  const quote = (lines, types, nights, checkIn) => {
     const rows = lines.map((l) => {
       const list = ((types || []).find((t) => t.name === l.type) || {}).rate || 0, qty = Math.max(0, Math.floor(Number(l.qty) || 0)), d = discounted(list, l.mode, l.value);
-      return Object.assign({ type: l.type, qty, list, total: Math.round(d.rate * qty * Math.max(0, nights) * 100) / 100 }, d);
+      const n = lineStay(l, nights, checkIn);
+      return Object.assign({ type: l.type, qty, list, total: Math.round(d.rate * qty * Math.max(0, n.nightsOk ? n.nights : 0) * 100) / 100 }, d, n);
     });
-    return { rows, rooms: rows.reduce((s, r) => s + r.qty, 0), total: Math.round(rows.reduce((s, r) => s + r.total, 0) * 100) / 100, ok: rows.every((r) => r.ok && r.qty >= 1) };
+    return { rows, rooms: rows.reduce((s, r) => s + r.qty, 0), total: Math.round(rows.reduce((s, r) => s + r.total, 0) * 100) / 100,
+             ok: rows.every((r) => r.ok && r.nightsOk && r.checkInOk && r.qty >= 1), mixed: rows.some((r) => r.ci !== rows[0].ci || r.nights !== rows[0].nights) };
   };
+  // The most rooms of one type that are wanted on the same night, for each row (rooms of the same type whose stays overlap are all needed at once).
+  // Compare it with the rooms free for that row's own dates.
+  const needs = (rows) => rows.map((r) => {
+    if (!r.ci || !r.co) return 0;
+    let most = 0;
+    for (let d = r.ci; d < r.co; d = addDays(d, 1)) most = Math.max(most, rows.reduce((s, x) => s + (x.type === r.type && x.ci && x.co && x.ci <= d && d < x.co ? x.qty : 0), 0));
+    return most;
+  });
 
   // the rooms booked with this one (sql/045 group, or one website booking), this one included
   const group = (b, all) => {
@@ -123,6 +144,6 @@
   // the selection must always be a stay that is on screen: keep it if it still is, else the first one
   const keepSelection = (ids, current) => (ids.includes(current) ? current : ids[0] || null);
 
-  const api = { STEPS, primary, pay, addDays, nightsBetween, discounted, quote, group, money, canUndo, methodName, paidWith, website, note, steps, neighbour, keepSelection, deadlineMinutes, minutesOf, overdue, GRACE };
+  const api = { STEPS, primary, pay, addDays, nightsBetween, discounted, quote, needs, group, money, canUndo, methodName, paidWith, website, note, steps, neighbour, keepSelection, deadlineMinutes, minutesOf, overdue, GRACE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.AlejoStay = api;
 })(typeof window !== 'undefined' ? window : globalThis);

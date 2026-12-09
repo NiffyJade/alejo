@@ -1,0 +1,464 @@
+# Common Nigerian first names and surnames, given to the speech recogniser so callers do not have to spell them.
+# One name per line. After a "|" you may add comma-separated "sounds like" hints (plain English spelling of how a caller may say it).
+# Written from general knowledge, not from any hotel's guests; add names a hotel's callers actually use. Lines starting with # are ignored.
+
+# --- Yoruba, first names
+Oluwaseun | oh loo wah shay oon, olu shay oon
+Oluwatobi | oh loo wah toe bee
+Oluwafemi | oh loo wah feh mee
+Oluwadamilare | oh loo wah dah mee lah ray
+Oluwatosin | oh loo wah toe sheen
+Oluwakemi | oh loo wah keh mee
+Oluwabukola | oh loo wah boo koh lah
+Oluwasegun | oh loo wah seh goon
+Oluwanifemi | oh loo wah nee feh mee
+Oluwadunni | oh loo wah doo nee
+Oluwaseyi | oh loo wah shay yee
+Oluwagbenga | oh loo wah gben gah
+Oluwabunmi | oh loo wah boon mee
+Oluwatoyin | oh loo wah toy yin
+Oluwole | oh loo woh lay
+Oluwadare | oh loo wah dah ray
+Oluwapelumi | oh loo wah peh loo mee
+Adebayo | ah day bah yoh
+Adeola | ah day oh lah
+Adewale | ah day wah lay
+Adeyemi | ah day yeh mee
+Adebisi | ah day bee see
+Adekunle | ah day koon lay
+Adesola | ah day show lah
+Adetokunbo | ah day toe koon boh
+Adebanjo | ah day ban joh
+Adeniyi | ah day nee yee
+Adeyinka | ah day yin kah
+Adenike | ah day nee kay
+Adeshina | ah day shee nah
+Ayodele | ah yoh day lay
+Ayomide | ah yoh mee day
+Ayobami | ah yoh bah mee
+Ayokunle | ah yoh koon lay
+Babajide | bah bah jee day
+Babatunde | bah bah toon day
+Bolanle | boh lahn lay
+Bolaji | boh lah jee
+Bukola | boo koh lah
+Bukunmi | boo koon mee
+Damilola | dah mee loh lah
+Damilare | dah mee lah ray
+Demilade | deh mee lah day
+Dayo | dah yoh
+Folake | foh lah kay
+Folasade | foh lah shah day
+Funmilayo | foon mee lah yoh
+Funmilola | foon mee loh lah
+Funke | foon kay
+Gbenga | gben gah
+Gbemisola | gbeh mee show lah
+Idowu | ee doh woo
+Ifeoluwa | ee feh oh loo wah
+Iyabo | ee yah boh
+Kehinde | keh heen day
+Taiwo | tie woh
+Kayode | kah yoh day
+Kolawole | koh lah woh lay
+Lekan | leh kahn
+Modupe | moh doo pay
+Morenike | moh reh nee kay
+Mojisola | moh jee show lah
+Olabisi | oh lah bee see
+Olamide | oh lah mee day
+Olanrewaju | oh lahn reh wah joo
+Olawale | oh lah wah lay
+Olayinka | oh lah yin kah
+Olufemi | oh loo feh mee
+Olumide | oh loo mee day
+Olusegun | oh loo seh goon
+Olusola | oh loo show lah
+Omolara | oh moh lah rah
+Omotola | oh moh toe lah
+Omobolanle | oh moh boh lahn lay
+Opeyemi | oh peh yeh mee
+Oyindamola | oh yin dah moh lah
+Rotimi | roh tee mee
+Segun | seh goon
+Seun | shay oon
+Shola | show lah
+Sola | show lah
+Temitope | teh mee toe pay
+Temilade | teh mee lah day
+Temitayo | teh mee tah yoh
+Tolulope | toe loo loh pay
+Toyin | toy yin
+Tunde | toon day
+Wale | wah lay
+Yetunde | yeh toon day
+Yemi | yeh mee
+Yinka | yin kah
+Abiodun | ah bee oh doon
+Abimbola | ah beem boh lah
+Abisola | ah bee show lah
+Abosede | ah boh seh day
+Adunni | ah doo nee
+Bisola | bee show lah
+Biodun | bee oh doon
+Busayo | boo sah yoh
+Titilayo | tee tee lah yoh
+Tosin | toe sheen
+Tobi | toe bee
+Toluwani | toe loo wah nee
+Ireoluwa | ee reh oh loo wah
+
+# --- Igbo, first names
+Chukwuemeka | choo kwoo eh meh kah
+Chinedu | chee neh doo
+Chidinma | chee deen mah
+Chiamaka | chee ah mah kah
+Chioma | chee oh mah
+Chidera | chee deh rah
+Chinonso | chee non soh
+Chisom | chee som
+Chukwudi | choo kwoo dee
+Chukwuma | choo kwoo mah
+Chinwe | chin way
+Chinyere | chin yeh reh
+Chibuike | chee boo ee kay
+Chibueze | chee boo eh zay
+Chigozie | chee goh zee eh
+Chimaobi | chee mah oh bee
+Chizoba | chee zoh bah
+Emeka | eh meh kah
+Ifeanyi | ee feh ah nyee
+Ifeoma | ee feh oh mah
+Ikenna | ee ken nah
+Obinna | oh been nah
+Nnamdi | nahm dee
+Nneka | neh kah
+Ngozi | n goh zee
+Uchenna | oo chen nah
+Uche | oo cheh
+Ugochukwu | oo goh choo kwoo
+Ugonna | oo gon nah
+Onyeka | on yeh kah
+Onyinye | on yee nyeh
+Onyebuchi | on yeh boo chee
+Amaka | ah mah kah
+Adaeze | ah dah eh zeh
+Adaobi | ah dah oh bee
+Ebube | eh boo beh
+Ezinne | eh zin neh
+Ebere | eh beh reh
+Ijeoma | ee jeh oh mah
+Kelechi | keh leh chee
+Kosisochukwu | koh see soh choo kwoo
+Munachi | moo nah chee
+Nkechi | n keh chee
+Nkiruka | n kee roo kah
+Nwabueze | n wah boo eh zeh
+Obiageli | oh bee ah geh lee
+Okechukwu | oh keh choo kwoo
+Oluchi | oh loo chee
+Somto | som toh
+Tochukwu | toe choo kwoo
+Uzoma | oo zoh mah
+Uzochukwu | oo zoh choo kwoo
+Ozioma | oh zee oh mah
+Nonso | non soh
+Ndidi | n dee dee
+Nwakaego | n wah kah eh goh
+Echezona | eh cheh zoh nah
+Ejike | eh jee keh
+Emmanuel | eh man yoo el
+Kenechukwu | keh neh choo kwoo
+Ogechi | oh geh chee
+Ogechukwu | oh geh choo kwoo
+Ebuka | eh boo kah
+Chigozirim | chee goh zee reem
+Ifunanya | ee foo nah nyah
+Obianuju | oh bee ah noo joo
+Ugomma | oo gom mah
+
+# --- Hausa, Fulani and other northern first names
+Abdulrahman | ab dool rah mahn
+Abdullahi | ab doo lah hee
+Abdulazeez | ab doo lah zeez
+Abdulkadir | ab dool kah deer
+Abubakar | ah boo bah kar
+Aisha | ah ee shah
+Aminu | ah mee noo
+Amina | ah mee nah
+Bashir | bah sheer
+Fatima | fah tee mah
+Fatimah | fah tee mah
+Hadiza | hah dee zah
+Halima | hah lee mah
+Hassan | has sahn
+Hussaini | hoo sigh nee
+Ibrahim | ib rah heem
+Ismail | iss mah eel
+Mohammed | moh ham med
+Muhammad | moo ham mad
+Musa | moo sah
+Mustapha | moos tah fah
+Nafisat | nah fee sat
+Rabiu | rah bee oo
+Sadiq | sah deek
+Salisu | sah lee soo
+Sani | sah nee
+Suleiman | soo lay mahn
+Umar | oo mar
+Usman | oos mahn
+Yusuf | yoo soof
+Zainab | zigh nab
+Maryam | mar yam
+Khadija | kah dee jah
+Bilkisu | bil kee soo
+Yakubu | yah koo boo
+Garba | gar bah
+Ahmad | ah mad
+Ahmed | ah med
+Idris | id rees
+Kabiru | kah bee roo
+Shehu | sheh hoo
+Hauwa | how wah
+Jamila | jah mee lah
+Ramatu | rah mah too
+Binta | bin tah
+Murtala | moor tah lah
+Nasiru | nah see roo
+Aliyu | ah lee yoo
+Danladi | dan lah dee
+Jibrin | jib reen
+Tijani | tee jah nee
+Sulaiman | soo lay mahn
+Lukman | look mahn
+Basirat | bah see rat
+Rukayat | roo kah yat
+Nurudeen | noo roo deen
+Kamoru | kah moh roo
+Wasiu | wah see oo
+Rasheed | rah sheed
+Taofeek | tah oh feek
+Monsurat | mon soo rat
+Sikiru | see kee roo
+Fatai | fah tie
+
+# --- Niger Delta, South-South, Middle Belt and others
+Efe | eh feh
+Ejiro | eh jee roh
+Oghenekaro | oh geh neh kah roh
+Oghenetega | oh geh neh teh gah
+Tamuno | tah moo noh
+Ibinabo | ee bee nah boh
+Emem | eh mem
+Idara | ee dah rah
+Ubong | oo bong
+Aniekan | ah nee eh kan
+Eno | eh noh
+Ime | ee meh
+Utibe | oo tee beh
+Mfon | m fon
+Ekaette | eh kah eh teh
+Edidiong | eh dee dee ong
+Nsikak | n see kak
+Bassey | bah see
+Okon | oh kon
+Etim | eh teem
+Ibitoye | ee bee toy yeh
+Preye | preh yeh
+Ebiere | eh bee eh reh
+Tonye | ton yeh
+Dumebi | doo meh bee
+Eghosa | eh goh sah
+Osaze | oh sah zeh
+Osagie | oh sah gee eh
+Osaretin | oh sah reh teen
+Efosa | eh foh sah
+Ehi | eh hee
+Iyobosa | ee yoh boh sah
+Itohan | ee toh hahn
+Ugbede | oog beh deh
+Ochuko | oh choo koh
+Ovie | oh vee eh
+Avwerosuoghene | ah veh roh swoh geh neh
+Terhemba | teh rem bah
+Terkimbi | teh kim bee
+Aondoaver | ah on doh ah ver
+Mgbede | m gbeh deh
+Pam | pam
+Dalyop | dal yop
+Gyang | jang
+Yohanna | yoh han nah
+Bulus | boo loos
+Dauda | dow dah
+Ibrahim | ib rah heem
+
+# --- Common English and Christian first names used in Nigeria
+Blessing | bless ing
+Gloria | glo ree ah
+Grace | grace
+Faith | faith
+Favour | fay ver
+Mercy | mer see
+Peace | peace
+Precious | presh us
+Joy | joy
+Success | suck sess
+Goodluck | good luck
+Godwin | god win
+Godspower | god spow er
+Godfrey | god free
+Innocent | in oh sent
+Patience | pay shens
+Victoria | vic tor ee ah
+Chidimma | chee deem mah
+Ifeyinwa | ee feh yin wah
+Michael | my kul
+Samuel | sam yoo el
+Daniel | dan yel
+David | day vid
+Joseph | joe sef
+Peter | pee ter
+Paul | paul
+John | john
+Stephen | stee ven
+Matthew | math yoo
+Sarah | sair ah
+Esther | es ter
+Rebecca | reh beck ah
+Ruth | ruth
+Deborah | deb or ah
+Elizabeth | ee liz ah beth
+Comfort | come fert
+Prince | prince
+Princess | prin sess
+Henry | hen ree
+Francis | fran sis
+Augustine | aw gus teen
+Anthony | an ton ee
+Benedict | ben ee dict
+Christopher | kris toe fer
+Nicholas | nick oh las
+Lawrence | law rens
+Ifeanyichukwu | ee feh ah nyee choo kwoo
+
+# --- Surnames
+Okafor | oh kah for
+Okonkwo | oh kon kwoh
+Nwosu | n woh soo
+Nwankwo | n wahn kwoh
+Nwachukwu | n wah choo kwoo
+Nwoke | n woh keh
+Eze | eh zeh
+Obi | oh bee
+Okoro | oh koh roh
+Okeke | oh keh keh
+Okoye | oh koy yeh
+Ibe | ee beh
+Igwe | ee gweh
+Ugwu | oog woo
+Chukwu | choo kwoo
+Anyanwu | ahn yahn woo
+Nnadi | n nah dee
+Emenike | eh meh nee keh
+Ogbonna | og bon nah
+Udoh | oo doh
+Udoka | oo doh kah
+Ekong | eh kong
+Ekpo | eh kpoh
+Effiong | eh fee ong
+Bello | bell oh
+Balogun | bah loh goon
+Ogunleye | oh goon lay yeh
+Ogundipe | oh goon dee peh
+Ogunbanjo | oh goon ban joh
+Adeboye | ah day boy yeh
+Adeleke | ah day leh keh
+Adeyeye | ah day yeh yeh
+Akinola | ah kee noh lah
+Akinwumi | ah keen woo mee
+Akintola | ah keen toh lah
+Akinyemi | ah keen yeh mee
+Fashola | fah show lah
+Fasanya | fah sahn yah
+Ojo | oh joh
+Oladipo | oh lah dee poh
+Olaniyan | oh lah nee yahn
+Olatunji | oh lah toon jee
+Oyebanji | oh yeh ban jee
+Oyewole | oh yeh woh lay
+Oyelaran | oh yeh lah rahn
+Salami | sah lah mee
+Lawal | lah wal
+Danjuma | dan joo mah
+Adamu | ah dah moo
+Ojukwu | oh joo kwoo
+Ibekwe | ee beh kweh
+Mbah | m bah
+Agu | ah goo
+Obasanjo | oh bah sahn joh
+Ogunbiyi | oh goon bee yee
+Adewumi | ah day woo mee
+Adeyanju | ah day yahn joo
+Afolabi | ah foh lah bee
+Afolayan | ah foh lah yahn
+Aina | eye nah
+Ajayi | ah jah yee
+Ajibade | ah jee bah day
+Akande | ah kahn day
+Alabi | ah lah bee
+Aluko | ah loo koh
+Amusan | ah moo sahn
+Awolowo | ah woh loh woh
+Ayinde | ah yin day
+Babalola | bah bah loh lah
+Bamgbose | bam gboh seh
+Bankole | ban koh lay
+Dada | dah dah
+Dosunmu | doh soon moo
+Ebuka | eh boo kah
+Egbuna | eg boo nah
+Ezeh | eh zeh
+Ezekwesili | eh zeh kweh see lee
+Falana | fah lah nah
+Folarin | foh lah reen
+Ibidapo | ee bee dah poh
+Idowu | ee doh woo
+Ige | ee geh
+Ijeh | ee jeh
+Isiaka | ee see ah kah
+Kalu | kah loo
+Lasisi | lah see see
+Mba | m bah
+Nnaji | n nah jee
+Nwafor | n wah for
+Nwokocha | n woh koh chah
+Nzeogwu | n zeh og woo
+Obiora | oh bee oh rah
+Odum | oh doom
+Odunsi | oh doon see
+Ogbu | og boo
+Ogidi | oh gee dee
+Ojeh | oh jeh
+Okpara | oh kpah rah
+Olaoye | oh lah oh yeh
+Olowookere | oh loh woh keh reh
+Omotosho | oh moh toe show
+Onuoha | oh noo oh hah
+Onwuka | on woo kah
+Onyema | on yeh mah
+Opara | oh pah rah
+Orji | or jee
+Oshodi | oh show dee
+Osinbajo | oh sin bah joh
+Owolabi | oh woh lah bee
+Oyeleke | oh yeh leh keh
+Salako | sah lah koh
+Shittu | shit too
+Soyinka | shoy yin kah
+Sowemimo | show weh mee moh
+Tella | teh lah
+Thompson | tom son
+Umeh | oo meh
+Uzor | oo zor
+Williams | wil yams
+Yusuf | yoo soof

@@ -52,6 +52,17 @@ const TY = [{ name: 'Studio', rate: 30750 }, { name: 'Apartment', rate: 120000 }
 const q = S.quote([{ type: 'Studio', qty: 2, mode: 'price', value: '25325' }, { type: 'Apartment', qty: '1', mode: 'percent', value: '' }], TY, 19);
 eq('several room types add up', [q.rooms, q.total, q.ok, q.rows[0].total], [3, 19 * (25325 * 2 + 120000), true, 962350]);
 eq('a line with no rooms is not ready', S.quote([{ type: 'Studio', qty: 0, mode: 'percent', value: '' }], TY, 2).ok, false);
+const qn = S.quote([{ type: 'Studio', qty: 2, mode: 'percent', value: '' }, { type: 'Apartment', qty: 1, mode: 'percent', value: '', nights: '5' }, { type: 'Studio', qty: 1, mode: 'percent', value: '', nights: '' }], TY, 3);
+eq('rooms can stay different nights; a blank follows the booking', [qn.rows.map((r) => r.nights), qn.total, qn.mixed, qn.ok], [[3, 5, 3], 3 * 30750 * 3 + 5 * 120000, true, true]);
+const qa = S.quote([{ type: 'Studio', qty: 2, mode: 'percent', value: '' }, { type: 'Studio', qty: 1, mode: 'percent', value: '', checkIn: '2026-12-12' }, { type: 'Apartment', qty: 1, mode: 'percent', value: '', nights: '4', checkIn: '2026-12-11' }], TY, 2, '2026-12-10');
+eq('rooms can arrive on other days: a blank stays as long as the booking, nights count from the room own arrival',
+  [qa.rows.map((r) => [r.ci, r.co]), qa.total, qa.mixed, qa.ok], [[['2026-12-10', '2026-12-12'], ['2026-12-12', '2026-12-14'], ['2026-12-11', '2026-12-15']], 2 * 2 * 30750 + 2 * 30750 + 4 * 120000, true, true]);
+eq('an arrival that is not a real day is not usable', ['soon', '2026-02-31', '10/12/2026'].map((d) => S.quote([{ type: 'Studio', qty: 1, mode: 'percent', value: '', checkIn: d }], TY, 2, '2026-12-10').ok), [false, false, false]);
+eq('rooms of one type that overlap are all needed at once; others are not', S.needs(qa.rows), [2, 1, 1]);
+eq('two stays in a row need one room at a time', S.needs(S.quote([{ type: 'Studio', qty: 1, mode: 'percent', value: '' }, { type: 'Studio', qty: 1, mode: 'percent', value: '', checkIn: '2026-12-12' }], TY, 2, '2026-12-10').rows), [1, 1]);
+eq('overlapping stays of the same type add up', S.needs(S.quote([{ type: 'Studio', qty: 2, mode: 'percent', value: '' }, { type: 'Studio', qty: 1, mode: 'percent', value: '', checkIn: '2026-12-11' }], TY, 2, '2026-12-10').rows), [3, 3]);
+eq('the same nights everywhere is not mixed', S.quote([{ type: 'Studio', qty: 1, mode: 'percent', value: '', nights: '3' }, { type: 'Apartment', qty: 1, mode: 'percent', value: '' }], TY, 3).mixed, false);
+eq('nights that are zero, fractional or past 90 are not usable', ['0', '1.5', '91', 'abc'].map((n) => S.quote([{ type: 'Studio', qty: 1, mode: 'percent', value: '', nights: n }], TY, 3).ok), [false, false, false, false]);
 const G = [stay({ id: 'a', groupId: 'g', total: 1000, paid: 1000 }), stay({ id: 'b', groupId: 'g', total: 500, paid: 175 }), stay({ id: 'c', total: 9 }), stay({ id: 'd', groupId: 'h', total: 9 })];
 eq('rooms booked together are found, others are not', S.group(G[1], G).map((x) => x.id), ['b', 'a']);
 eq('a single room is a group of one', S.group(G[2], G).map((x) => x.id), ['c']);

@@ -64,6 +64,14 @@
     });
   };
 
-  const api = { toNum, fromNum, addDays, dow, monthStart, monthOf, shiftMonth, monthDays, stageOf, occupies, dayStats, freeForRange, FEW };
+  // What a calendar day says about guests whose stay starts that day. Today: how many of them have actually checked in ("4 of 5 in").
+  // A day still to come can only have arrivals, a day gone by has them all in.
+  const arrivalWord = (s, today) => {
+    const n = s.arriving.length;
+    if (!n) return '';
+    if (s.date === today) return `${s.arriving.filter((b) => stageOf(b) >= 2).length} of ${n} in`;
+    return s.date < today ? `${n} in` : `${n} arriving`;
+  };
+  const api = { toNum, fromNum, addDays, dow, monthStart, monthOf, shiftMonth, monthDays, stageOf, occupies, arrivalWord, dayStats, freeForRange, FEW };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.AlejoCal = api;
 })(typeof window !== 'undefined' ? window : globalThis);

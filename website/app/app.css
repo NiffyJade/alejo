@@ -565,11 +565,12 @@ body { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-ins
 .mroom { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 0.8fr) minmax(0, 1.3fr) minmax(0, 0.9fr); gap: 8px 10px; align-items: end; padding-bottom: 12px; border-bottom: 1px solid var(--rule); }
 .mroom .minput { width: 100%; min-width: 0; }
 .mroom > .mlink { grid-column: 1 / -1; justify-self: start; }
+.mroom > .mroomnote { grid-column: 3 / -1; align-self: center; font-size: 12px; }
 /* a text button inside a dialog (Undo, Remove, Not them). The sidebar's .web-link is made for a dark background. */
 .mlink { background: none; border: 0; padding: 2px 0; font: inherit; font-size: 14px; font-weight: 600; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .mlink[hidden], select.minput[hidden] { display: none; }
 @media (hover: hover) and (pointer: fine) { .mlink:hover { text-decoration-thickness: 2px; } }
-@media (max-width: 600px) { .mgrid, .mgrid.three { grid-template-columns: 1fr; } .mroom { grid-template-columns: 1fr 1fr; } .mroom > .mfield:nth-child(-n+2) { grid-column: 1 / -1; } .minput { font-size: 16px; } .blocks-h { flex-direction: column; } }
+@media (max-width: 600px) { .mgrid, .mgrid.three { grid-template-columns: 1fr; } .mroom { grid-template-columns: 1fr 1fr; } .mroom > .mfield:nth-child(1) { grid-column: 1 / -1; } .mroom > .mroomnote { grid-column: 1 / -1; } .minput { font-size: 16px; } .blocks-h { flex-direction: column; } }
 
 /* ---------- Enquiries ---------- */
 .sum small { display: block; max-width: 200px; margin-top: 2px; color: var(--muted); font-size: 12px; line-height: 16px; }

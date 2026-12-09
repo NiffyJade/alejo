@@ -202,7 +202,29 @@
       dreason: input({ type: 'text', maxlength: 200, autocomplete: 'off', placeholder: 'Optional, for example regular guest' }),
     };
     const nowRow = h('label', { class: 'mcheck' }, f.now, 'The guest is here now: check them in');
-    const avail = availabilityHint(() => [f.ci.value, f.co.value]);
+    // Free rooms, kept current as the dates or rooms change. When every room has the booking's dates it is one line for all room types;
+    // when some have their own dates it checks each room line on its own dates (rooms of a type that overlap are counted together).
+    const avail = (() => {
+      const el = h('p', { class: 'mhint', 'aria-live': 'polite', style: 'white-space:pre-line' });
+      let seq = 0, timer = null;
+      const run = async () => {
+        const n = ++seq, q = quoteNow(), rows = q.rows.filter((r) => r.qty > 0 && r.ci && r.co);
+        if (!rows.length || !q.rows.every((r) => r.nightsOk && r.checkInOk)) { el.textContent = ''; return; }
+        try {
+          const keys = [...new Set(rows.map((r) => r.ci + '|' + r.co))], got = {};
+          await Promise.all(keys.map(async (k) => { got[k] = await A.manage.availability(...k.split('|')); }));
+          if (n !== seq) return;
+          if (!q.mixed) { el.textContent = 'Free for these dates: ' + got[keys[0]].map((r) => `${r.room_type} ${r.free}`).join(', ') + '.'; return; }
+          const need = ST.needs(q.rows);
+          el.textContent = q.rows.map((r, i) => {
+            if (r.qty < 1 || !r.ci || !r.co) return '';
+            const free = (got[r.ci + '|' + r.co].find((x) => x.room_type === r.type) || {}).free || 0;
+            return `${r.type}, ${FD.fmtDay(r.ci)} to ${FD.fmtDay(r.co)}: ${free} free, ${need[i]} wanted${need[i] > free ? '. Not enough rooms.' : '.'}`;
+          }).filter(Boolean).join('\n');
+        } catch (e) { if (n === seq) el.textContent = ''; }
+      };
+      return { el, update: () => { clearTimeout(timer); timer = setTimeout(run, 200); } };
+    })();
     const price = h('p', { class: 'mprice', 'aria-live': 'polite' });
     const results = h('div', { class: 'mresults' });
     const chip = h('p', { class: 'mchip', hidden: true });
@@ -214,11 +236,13 @@
     // one line per room type: how many rooms, and the price they pay
     const lines = [], box = h('div', { class: 'mrooms' });
     const listOf = (name) => (FD.roomTypes.find((r) => r.name === name) || {}).rate || 0;
-    const quoteNow = () => ST.quote(lines.map((l) => ({ type: l.type.value, qty: l.qty.value, mode: l.d.mode(), value: l.d.value() })), FD.roomTypes, Number(f.nights.value) || 0);
+    const quoteNow = () => ST.quote(lines.map((l) => ({ type: l.type.value, qty: l.qty.value, mode: l.d.mode(), value: l.d.value(), nights: l.nights.value, checkIn: l.arrives.value })), FD.roomTypes, Number(f.nights.value) || 0, f.ci.value);
     const updatePrice = () => {
-      const q = quoteNow(), n = Number(f.nights.value) || 0, paid = Number(f.paid.value) || 0;
-      const out = n > 0 ? q.rows.filter((r) => r.qty > 0).map((r) => !r.ok ? `${r.type}: the price must be from 0 to ${FD.naira(r.list)} a night.`
-        : `${r.qty} × ${r.type}, ${plural(n, 'night', 'nights')} × ${FD.naira(r.rate)} = ${FD.naira(r.total)}${r.rate < r.list ? ` (${pct(r.percent)}% off ${FD.naira(r.list)})` : ''}`) : [];
+      const q = quoteNow(), paid = Number(f.paid.value) || 0;
+      const out = q.rows.filter((r) => r.qty > 0 && (!r.nightsOk || r.nights > 0)).map((r) => !r.nightsOk ? `${r.type}: the nights must be a whole number from 1 to 90, or blank to stay as long as the booking.`
+        : !r.checkInOk ? `${r.type}: choose the day these rooms arrive, or leave it blank for the booking's check-in.`
+        : !r.ok ? `${r.type}: the price must be from 0 to ${FD.naira(r.list)} a night.`
+        : `${r.qty} × ${r.type}, ${plural(r.nights, 'night', 'nights')} × ${FD.naira(r.rate)} = ${FD.naira(r.total)}${r.rate < r.list ? ` (${pct(r.percent)}% off ${FD.naira(r.list)})` : ''}${r.own && r.ci && r.co ? `, ${FD.fmtDay(r.ci)} to ${FD.fmtDay(r.co)}` : ''}`);
       if (out.length && q.ok) {
         if (q.rooms > 1) out.push(`Total for ${q.rooms} rooms: ${FD.naira(q.total)}.`);
         if (paid > 0) out.push(paid > q.total ? `They are paying ${FD.naira(money0(paid - q.total))} more than the total.` : paid === q.total ? 'Paid in full.' : `Balance ${FD.naira(money0(q.total - paid))}.`);
@@ -227,16 +251,22 @@
       reasonField.hidden = !q.rows.some((r) => r.ok && r.rate < r.list);
       roomField.hidden = q.rooms > 1;                              // with several rooms, each number is set on its own stay
       submit.textContent = q.rooms > 1 ? `Create booking for ${q.rooms} rooms` : 'Create booking';
+      avail.update();
     };
     const addLine = () => {
       const type = select(FD.roomTypes.map((r) => [r.name, `${r.name}, ${FD.naira(r.rate)}`]));
       const qty = input({ type: 'number', required: true, min: '1', max: '30', step: '1', value: '1', inputmode: 'numeric' });
+      const nights = input({ type: 'number', min: '1', max: String(MAX_NIGHTS), step: '1', inputmode: 'numeric', placeholder: 'same', 'aria-label': 'Nights for this room type, blank for the same as the booking' });
+      const arrives = input({ type: 'date', min: t0, 'aria-label': 'Day these rooms arrive, blank for the booking check-in' });
       const d = discountPair(() => listOf(type.value), () => updatePrice());
-      const line = { type, qty, d };
+      const line = { type, qty, nights, arrives, d };
       line.remove = link('Remove this room type', () => { lines.splice(lines.indexOf(line), 1); line.el.remove(); lines[0].remove.hidden = lines.length < 2; updatePrice(); });
-      line.el = h('div', { class: 'mroom' }, field('Room type', type), field('How many', qty), field('Agreed price a night (₦)', d.price), field('Discount (%)', d.percent), line.remove);
+      line.el = h('div', { class: 'mroom' }, field('Room type', type), field('How many', qty), field('Agreed price a night (₦)', d.price), field('Discount (%)', d.percent),
+        field('Arrives', arrives), field('Nights', nights), h('small', { class: 'mhint mroomnote', text: 'Leave Arrives and Nights blank for the same dates as the booking. Fill them in when these rooms come on another day or stay longer or shorter.' }), line.remove);
       type.addEventListener('change', () => { d.mirror(); updatePrice(); });
       qty.addEventListener('input', updatePrice);
+      nights.addEventListener('input', updatePrice);
+      arrives.addEventListener('input', updatePrice);
       lines.push(line); box.append(line.el);
       lines.forEach((l) => { l.remove.hidden = lines.length < 2; });
       return line;
@@ -293,13 +323,17 @@
       e.preventDefault();
       run(submit, err, async () => {
         const q = quoteNow(), bad = q.rows.find((r) => !r.ok);
+        const oddDays = q.rows.find((r) => !r.nightsOk || !r.checkInOk);
+        if (oddDays) throw new Error(`Check the dates of ${oddDays.type}: the nights are a whole number from 1 to 90 and the arrival is a real day, or leave them blank for the booking's dates.`);
         if (bad) throw new Error(`Check the price of ${bad.type}: it must be from 0 to ${FD.naira(bad.list)} a night.`);
         const rooms = lines.map((l) => {
           const v = l.d.value(), o = { type: l.type.value, qty: Math.floor(Number(l.qty.value) || 0) };
+          if (l.nights.value !== '') o.nights = Math.floor(Number(l.nights.value));
+          if (l.arrives.value !== '') o.check_in = l.arrives.value;
           if (v !== '') o[l.d.mode() === 'price' ? 'price' : 'discount'] = Number(v);
           return o;
         });
-        const base = { name: f.name.value, phone: f.phone.value, ci: f.ci.value, co: f.co.value, source: f.source.value, checkInNow: f.now.checked && !nowRow.hidden,
+        const base = { name: f.name.value, phone: f.phone.value, ci: q.rooms === 1 ? q.rows[0].ci : f.ci.value, co: q.rooms === 1 ? q.rows[0].co : f.co.value, source: f.source.value, checkInNow: f.now.checked && !nowRow.hidden && (q.rooms > 1 || q.rows[0].ci === t0),
           paid: Number(f.paid.value || 0), method: f.method.value, guestId: picked ? picked.id : null, discountReason: f.dreason.value };
         let r;
         try {
@@ -553,7 +587,7 @@
       h('p', { class: 'mprice', text: `All rooms: ${FD.naira(all.total)}. Paid ${FD.naira(all.paid)}. ${all.balance > 0 ? 'Balance ' + FD.naira(all.balance) + '.' : 'Paid in full.'}` }),
       rooms.slice(1).map((x) => h('button', { class: 'mresult', type: 'button', onclick: () => openStay(x.id) },
         h('b', { text: `${x.type}${x.roomNo ? ', room ' + x.roomNo : ''}` }),
-        h('small', { text: `${STATUS[x.status] || x.status} · ${FD.naira(x.total)} · paid ${FD.naira(x.paid || 0)} · reference ${x.ref}` })))) : null;
+        h('small', { text: `${STATUS[x.status] || x.status} · ${x.in === b.in && x.out === b.out ? '' : `${FD.fmtDay(x.in)} to ${FD.fmtDay(x.out)}, ${plural(x.nights, 'night', 'nights')} · `}${FD.naira(x.total)} · paid ${FD.naira(x.paid || 0)} · reference ${x.ref}` })))) : null;
 
     // check in / out and cancel
     const actions = [];

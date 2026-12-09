@@ -55,7 +55,7 @@
     past: (s) => `${plural(s.booked, 'room', 'rooms')} were in use`, none: () => 'no rooms set up',
   };
   const hall = (s) => [...new Set(s.svc.filter((b) => b.exclusive).map((b) => b.service))].join(', ');               // an exclusive service (the event hall) booked that day
-  const moves = (s) => [s.arriving.length ? `${s.arriving.length} in` : '', s.leaving.length ? `${s.leaving.length} out` : '', s.blocked && s.state !== 'closed' ? `${s.blocked} blocked` : '', hall(s)].filter(Boolean).join(' · ');
+  const moves = (s, today) => [C.arrivalWord(s, today), s.leaving.length ? `${s.leaving.length} out` : '', s.blocked && s.state !== 'closed' ? `${s.blocked} blocked` : '', hall(s)].filter(Boolean).join(' · ');
   const WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
   const renderGrid = () => {
@@ -72,7 +72,7 @@
       },
       h('span', { class: 'cd' }, day === 1 ? new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : String(day)),
       h('span', { class: 'cv', text: LABEL[s.state](s) }),
-      h('small', { class: 'cm', text: moves(s) }),
+      h('small', { class: 'cm', text: moves(s, c.today) }),
       h('i', { class: 'cb', 'aria-hidden': 'true' }, h('b', { style: `width:${use}%` })));
     });
     grid.replaceChildren(...WEEK.map((w) => h('div', { class: 'cw', 'aria-hidden': 'true', text: w })), ...cells);

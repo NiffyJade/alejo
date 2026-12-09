@@ -63,5 +63,17 @@ eq('range totals use the nightly rate (3 nights Standard = 120,000)', [r[0].nigh
 eq('a range ending on a check-out day does not count that night (27 to 28: Standard has 4 - 0... E is gone, B left)', C.freeForRange('2026-11-27', '2026-11-28', ctx)[0].free, 4);
 eq('an empty or backwards range gives nothing', [C.freeForRange('2026-11-27', '2026-11-27', ctx), C.freeForRange('2026-11-28', '2026-11-27', ctx), C.freeForRange('', '', ctx)], [[], [], []]);
 
+// what a day says about arrivals: today counts who has actually checked in
+const arr = { today: T, roomTypes: [{ name: 'Standard', rate: 40000, total: 10 }], blocks: [], bookings: [
+  { id: 'a1', guest: 'A1', type: 'Standard', in: T, out: '2026-11-25', stage: 2 }, { id: 'a2', guest: 'A2', type: 'Standard', in: T, out: '2026-11-25', stage: 2 },
+  { id: 'a3', guest: 'A3', type: 'Standard', in: T, out: '2026-11-26', stage: 0 }, { id: 'a4', guest: 'A4', type: 'Standard', in: T, out: '2026-11-24', stage: 4 },
+  { id: 'f1', guest: 'F1', type: 'Standard', in: '2026-11-25', out: '2026-11-26', stage: 0 }, { id: 'p1', guest: 'P1', type: 'Standard', in: '2026-11-22', out: '2026-11-23', stage: 5 }] };
+const aw = (d) => C.arrivalWord(C.dayStats(d, arr, ''), T);
+eq('today: "3 of 4 in" (two checked in, one checked out the same day, one still to arrive)', aw(T), '3 of 4 in');
+eq('a day still to come says "arriving"', aw('2026-11-25'), '1 arriving');
+eq('a day gone by says they were in', aw('2026-11-22'), '1 in');
+eq('a day with no arrivals says nothing', aw('2026-11-27'), '');
+eq('today, nobody arrived yet: "0 of 1 in"', C.arrivalWord(C.dayStats(T, { ...arr, bookings: [{ id: 'z', guest: 'Z', type: 'Standard', in: T, out: '2026-11-25', stage: 0 }] }, ''), T), '0 of 1 in');
+
 console.log(`\n${n - fails}/${n} passed`);
 process.exit(fails ? 1 : 0);
