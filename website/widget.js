@@ -153,7 +153,8 @@
     '.card{align-self:stretch;background:#fff;border:1px solid #e3e6ef;border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px}' +
     'input,textarea{width:100%;border:1px solid #cfd3e0;border-radius:10px;padding:10px;font-size:16px;color:#14152b;background:#fff}textarea{resize:vertical;min-height:56px}' +
     '.send{border:0;border-radius:10px;background:#14152b;color:#fff;font-weight:600;padding:10px 16px;font-size:14px;cursor:pointer}.send:disabled{opacity:.5;cursor:default}' +
-    '.bar{display:flex;gap:8px;padding:10px;border-top:1px solid #e3e6ef;background:#fff}.bar input{flex:1}' +
+    '.saved{padding:7px 12px 0;border-top:1px solid #e3e6ef;background:#fff;font-size:11px;color:#5a5f7a;text-align:center}' +
+    '.bar{display:flex;gap:8px;padding:7px 10px 10px;background:#fff}.bar input{flex:1}' +
     '.foot{display:flex;justify-content:space-between;gap:8px;padding:0 12px 10px;background:#fff;font-size:12px;color:#5a5f7a}.foot button,.foot a{border:0;background:none;padding:0;color:#2447c7;font-size:12px;cursor:pointer;text-decoration:underline}' +
     '.pics{align-self:stretch;flex:none;display:grid;grid-template-columns:1fr 1fr;gap:6px}.pics a{position:relative;display:block;aspect-ratio:4/3;border-radius:12px;overflow:hidden;background:#e3e6ef}.pics a:only-child{grid-column:1/-1}' +
     '.pics img{display:block;width:100%;height:100%;object-fit:cover}.pics span{position:absolute;left:0;right:0;bottom:0;padding:3px 8px;background:rgba(20,21,43,.78);color:#fff;font-size:11px}' +
@@ -171,8 +172,9 @@
     var close = el('button', { class: 'x', type: 'button', 'aria-label': 'Close chat', text: '×' });
     var callBack = el('button', { type: 'button', text: 'Ask for a call back' });
     var foot = el('div', { class: 'foot' }, [callBack, hello.phone ? el('a', { href: 'tel:' + String(hello.phone).replace(/[^\d+]/g, ''), text: 'Call ' + hello.phone }) : null]);
+    var saved = el('div', { class: 'saved', text: 'The hotel can read this chat. It is kept for 30 days.' });
     var box = el('div', { class: 'box', role: 'dialog', 'aria-label': 'Chat with ' + hello.name }, [
-      el('div', { class: 'head' }, [el('div', {}, [el('b', { text: hello.name }), el('small', { text: 'Receptionist chat, answers by AI' })]), close]), log, form, foot]);
+      el('div', { class: 'head' }, [el('div', {}, [el('b', { text: hello.name }), el('small', { text: 'Receptionist chat, answers by AI' })]), close]), log, saved, form, foot]);
     box.hidden = true;
     root.appendChild(el('style', { text: CSS }));
     root.appendChild(opener); root.appendChild(box);
@@ -242,7 +244,8 @@
       say('user', text);
       var typing = el('div', { class: 'm a', text: 'Typing…' }); log.appendChild(typing); down();
       var done = function () { typing.remove(); busy = false; send.disabled = false; };
-      call({ action: 'chat', message: text, history: before, token: token }).then(function (r) {
+      // convo keeps one chat's messages together; sending it is what lets Alejo save them, so it goes with the notice above
+      call({ action: 'chat', message: text, history: before, token: token, convo: token }).then(function (r) {
         done();
         if (!r.reply) { bubble('assistant', r.error || 'Sorry, that did not work. Please try again.'); return; }
         say('assistant', r.reply);

@@ -349,7 +349,27 @@
     const ST = window.AlejoStay;
     const PILL = ['', 'ai', 'pos', 'warn', '', ''];
     const statusOf = (b) => (isOverdue(b) ? { cls: 'neg', word: 'Checkout overdue' } : { cls: PILL[b.stage], word: FD.STAGE_WORD[b.stage] });                 // pill colour for each journey stage; the word is always shown too
-    let sel = null;                                                 // the stay shown in the panel (its id)
+    let sel = null;                                                 // the line shown in the panel (the id of its first room)
+    let solo = null;                                                // one room of a booking opened on its own (its id)
+    let curRows = [];
+    // Rooms booked together (a group, or one website booking) are ONE line: the rooms of a booking that are in this list fold into its first room.
+    const keyOf = (b) => (!LIVE ? '' : b.groupId ? 'g:' + b.groupId : b.webRef ? 'w:' + b.webRef : '');
+    const fold = (list) => {
+      const rows = [], at = new Map();
+      list.forEach((b) => {
+        const k = keyOf(b);
+        if (k && at.has(k)) { at.get(k).rooms.push(b); return; }
+        const row = { b, rooms: [b] };
+        rows.push(row); if (k) at.set(k, row);
+      });
+      return rows;
+    };
+    const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+    const typesOf = (rs) => { const c = new Map(); rs.forEach((x) => c.set(x.type, (c.get(x.type) || 0) + 1)); return [...c].map(([t, n]) => (n > 1 ? `${n} × ${t}` : t)).join(', '); };
+    const sameDates = (rs) => rs.every((x) => x.in === rs[0].in && x.out === rs[0].out);
+    const spanOf = (rs) => ({ from: rs.reduce((m, x) => (x.in < m ? x.in : m), rs[0].in), to: rs.reduce((m, x) => (x.out > m ? x.out : m), rs[0].out) });
+    const wordsOf = (rs) => { const c = new Map(); rs.forEach((x) => { const w = statusOf(x).word.toLowerCase(); c.set(w, (c.get(w) || 0) + 1); }); return [...c].map(([w, n]) => `${n} ${w}`).join(', '); };
+    const sameState = (rs) => rs.every((x) => x.stage === rs[0].stage && isOverdue(x) === isOverdue(rs[0]));
     // under the total in the list: how much is in, and how (or, for a website payment nobody has confirmed, where to look)
     const payInfo = (b) => {
       const p = ST.pay(b), how = ST.paidWith(b), web = ST.website(b, B), by = how ? ' · ' + how : '';
@@ -364,44 +384,68 @@
 
     const phoneOf = (b) => (b.phone || '').replace(/[^\d+]/g, '');
     const detailEl = $('#bdetail');
-    const paintDetail = (b) => {
-      if (!b) { detailEl.replaceChildren(h('p', { class: 'foot-note', text: 'No stay selected. Choose a stay in the list to see its details.' })); return; }
-      const pay = ST.pay(b), main = ST.primary(b, today), nt = ST.note(b), nights = `${b.nights} night${b.nights === 1 ? '' : 's'}`, tel = phoneOf(b);
+    const paintDetail = (row, opts) => {
+      if (!row) { detailEl.replaceChildren(h('p', { class: 'foot-note', text: 'No stay selected. Choose a stay in the list to see its details.' })); return; }
+      const b = row.b, rs = row.rooms, many = rs.length > 1, nights = `${b.nights} night${b.nights === 1 ? '' : 's'}`, tel = phoneOf(b);
       const kv = (k, v) => h('div', {}, h('dt', { text: k }), h('dd', { text: v }));
-      const web = LIVE ? ST.website(b, B) : null, how = LIVE ? ST.paidWith(b) : '', rooms = LIVE ? ST.group(b, B) : [b], all = ST.money(rooms);
+      const web = LIVE ? ST.website(b, B) : null, how = LIVE ? ST.paidWith(b) : '', whole = LIVE ? ST.group(b, B) : [b], all = ST.money(whole);
+      const pay = ST.pay(many ? { total: all.total, paid: all.paid } : b), main = ST.primary(b, today), nt = ST.note(b);
+      const uniform = sameState(rs), st = many && !uniform ? { cls: 'warn', word: 'Mixed' } : statusOf(b), span = spanOf(rs);
       const off = LIVE ? false : true;                              // the public sample cannot change a stay
       const act = (cls, label, a, extra) => h('button', Object.assign({ class: 'btn ' + cls, type: 'button', 'data-act': a, 'data-sid': b.id, disabled: off }, extra || {}), label);
+      // several rooms: one button moves every room that can be moved (the database does each room by the same rules as one by one)
+      const toIn = rs.filter((x) => x.stage < 2), toOut = rs.filter((x) => x.stage >= 2 && x.stage < 4);
+      const bulk = (a, list) => act('', (a === 'checkin' ? 'Check in ' : 'Check out ') + (list.length === rs.length ? `all ${list.length} rooms` : `${plural(list.length, 'room', 'rooms')} ${a === 'checkin' ? 'still to arrive' : 'in house'}`), a, { 'data-sids': list.map((x) => x.id).join(',') });
+      const late = rs.filter(isOverdue).length;
       detailEl.replaceChildren(...[
+        opts && opts.back ? h('button', { class: 'btn line small', type: 'button', 'data-back': '1', text: `← All ${opts.back} rooms of this booking` }) : null,
         h('div', { class: 'sd-head' }, disc(b.guest, b.hue, 'big'),
           h('div', {}, h('h2', { text: b.guest }), h('small', { text: b.ref }))),
-        h('span', { class: 'pill sd-pill ' + statusOf(b).cls, text: statusOf(b).word }),
-        h('dl', { class: 'sd-kv' }, kv('Room', `${b.type}, room ${b.room}`), kv('Booked via', b.src), kv('Dates', `${FD.fmtDay(b.in)} to ${FD.fmtDay(b.out)}`), kv('Length', nights),
-          kv('Total', FD.naira(b.total) + (b.discount > 0 ? ` after ${String(Number(b.discount))}% off` : '')), LIVE ? kv('Booked by', b.bookedBy || (b.source === 'telegram' ? 'The Telegram bot' : web ? 'The hotel website' : 'Not recorded')) : null,
-          rooms.length > 1 ? kv('Booked together', `${rooms.length} rooms, ${all.balance > 0 ? FD.naira(all.balance) + ' to pay' : 'all paid'}`) : null,
+        h('span', { class: 'pill sd-pill ' + st.cls, text: st.word }),
+        h('dl', { class: 'sd-kv' }, many ? kv('Rooms', typesOf(rs)) : kv('Room', `${b.type}, room ${b.room}`), kv('Booked via', b.src),
+          kv('Dates', many && !sameDates(rs) ? `${FD.fmtDay(span.from)} to ${FD.fmtDay(span.to)}` : `${FD.fmtDay(b.in)} to ${FD.fmtDay(b.out)}`),
+          many && !sameDates(rs) ? null : kv('Length', nights),
+          kv('Total', many ? FD.naira(all.total) : FD.naira(b.total) + (b.discount > 0 ? ` after ${String(Number(b.discount))}% off` : '')),
+          LIVE ? kv('Booked by', b.bookedBy || (b.source === 'telegram' ? 'The Telegram bot' : web ? 'The hotel website' : 'Not recorded')) : null,
+          whole.length > 1 && !many ? kv('Booked together', `${whole.length} rooms, ${all.balance > 0 ? FD.naira(all.balance) + ' to pay' : 'all paid'}`) : null,
           web ? kv('Chose on website', web.name) : null, how ? kv('Paid by', how) : null, tel ? h('div', {}, h('dt', { text: 'Phone' }), h('dd', {}, h('a', { href: 'tel:' + tel, text: b.phone }))) : null),
         LIVE && pay.state !== 'none' ? h('div', { class: 'sd-pay ' + pay.state }, h('div', { class: 'sd-pay-t' }, h('b', { text: pay.state === 'paid' ? 'Paid in full' : pay.state === 'unpaid' ? 'Nothing paid yet' : `Paid ${FD.naira(pay.paid)} of ${FD.naira(pay.total)}` }),
           pay.balance > 0 ? h('span', { text: 'Balance ' + FD.naira(pay.balance) }) : null), h('i', { class: 'sd-bar', 'aria-hidden': 'true' }, h('b', { style: 'width:' + pay.pct + '%' }))) : null,
         web && web.text ? h('p', { class: 'sd-note ' + (web.confirmed ? 'info' : 'warn') }, web.text,
           web.proof && !web.confirmed ? h('a', { href: web.proof, target: '_blank', rel: 'noopener noreferrer', text: ' Open the receipt (' + web.proof.split('/')[2] + ')' }) : null) : null,
-        isOverdue(b) ? h('p', { class: 'sd-note od', text: `Past checkout time (${checkoutText() || 'midday'}). If they have left, check them out below. If they are staying on, tell the front desk.` }) : null,
-        h('p', { class: 'sd-note ' + nt.tone, text: nt.text }),
-        h('div', {}, h('h3', { text: 'Stay journey' }), h('ol', { class: 'sd-steps' }, ST.steps(b).map((s) => h('li', { class: s.state },
+        many ? h('div', {}, h('h3', { text: `Rooms (${rs.length})` }), h('ul', { class: 'sd-rooms' }, rs.map((x) => h('li', {},
+          h('span', { class: 'r' }, x.type, h('small', { text: 'Room ' + x.room })),
+          h('span', { class: 'pill ' + statusOf(x).cls, text: statusOf(x).word }),
+          h('button', { class: 'btn line small', type: 'button', 'data-solo': x.id, text: 'Open' }))))) : null,
+        many ? (late ? h('p', { class: 'sd-note od', text: `${plural(late, 'room is', 'rooms are')} past checkout time (${checkoutText() || 'midday'}). If the guests have left, check them out below.` }) : null)
+          : (isOverdue(b) ? h('p', { class: 'sd-note od', text: `Past checkout time (${checkoutText() || 'midday'}). If they have left, check them out below. If they are staying on, tell the front desk.` }) : null),
+        many ? null : h('p', { class: 'sd-note ' + nt.tone, text: nt.text }),
+        many ? null : h('div', {}, h('h3', { text: 'Stay journey' }), h('ol', { class: 'sd-steps' }, ST.steps(b).map((s) => h('li', { class: s.state },
           h('span', { class: 'dot', 'aria-hidden': 'true', text: s.state === 'done' ? '✓' : '' }),
           h('span', { class: 'lbl' }, s.label, s.state === 'now' && b.note ? h('small', { text: b.note }) : null),
           h('span', { class: 'tag', text: s.tag })))),
           h('p', { class: 'sd-auto', text: 'Reminders and the thank-you are sent automatically.' })),
         h('div', { class: 'sd-actions' },
-          main ? act('', main.label, main.act, { 'data-early': main.early ? '1' : false }) : null,
+          ...(many ? [toIn.length ? bulk('checkin', toIn) : null, toOut.length ? bulk('checkout', toOut) : null]
+                   : [main ? act('', main.label, main.act, { 'data-early': main.early ? '1' : false }) : null]),
           LIVE ? act('line', 'Print slip', 'slip') : null,
           b.linked === false ? (tel ? h('a', { class: 'btn line', href: 'tel:' + tel, text: 'Call guest' }) : h('p', { class: 'foot-note', text: 'Not on Telegram yet and no phone number saved.' })) : h('a', { class: 'btn line', href: '/app/inbox.html?c=' + encodeURIComponent(b.guestId), text: 'Message guest on Telegram' }),
-          act('line', 'Manage stay: room, payments, cancel', 'manage')),
+          act('line', many ? 'Manage booking: rooms, payments, cancel' : 'Manage stay: room, payments, cancel', 'manage')),
         off ? h('p', { class: 'foot-note', text: 'Sample data. Sign in to check guests in and out and to manage stays.' }) : null].filter(Boolean));   // an absent part must not print as "null"
     };
+    const rowOf = (id) => curRows.find((r) => r.rooms.some((x) => x.id === id));
+    const showDetail = (row) => {
+      if (solo && !(row && row.rooms.some((y) => y.id === solo))) solo = null;
+      if (row && solo) { const x = row.rooms.find((y) => y.id === solo); paintDetail({ b: x, rooms: [x] }, { back: row.rooms.length }); }
+      else paintDetail(row);
+    };
     const select = (id, opts) => {
-      sel = id;
+      const row = rowOf(id);
+      sel = row ? row.b.id : id;
+      solo = opts && opts.solo ? opts.solo : null;
       let on = null;
-      body.querySelectorAll('.tr').forEach((r) => { const is = r.dataset.sid === id; r.classList.toggle('on', is); r.setAttribute('aria-pressed', String(is)); if (is) on = r; });
-      paintDetail(B.find((x) => x.id === id));
+      body.querySelectorAll('.tr').forEach((r) => { const is = r.dataset.sid === sel; r.classList.toggle('on', is); r.setAttribute('aria-pressed', String(is)); if (is) on = r; });
+      showDetail(row);
       if (opts && opts.focus && on) on.focus();
       if (opts && opts.reveal && matchMedia('(max-width: 1279px)').matches) detailEl.scrollIntoView({ block: 'start' });   // the panel sits under the list on narrow screens
     };
@@ -411,17 +455,33 @@
       const key = sortEl.value;
       const rank = (b) => (isOverdue(b) ? -1 : b.stage >= 4 ? 3 : b.in === today ? 0 : b.stage >= 2 ? 1 : 2);   // today's arrivals, then in house, then coming up, then done
       list = [...list].sort((a, b) => key === 'name' ? a.guest.localeCompare(b.guest) : key === 'total' ? b.total - a.total : key === 'in' ? a.in.localeCompare(b.in) || a.guest.localeCompare(b.guest) : rank(a) - rank(b) || a.in.localeCompare(b.in));
+      const rows = fold(list);
+      curRows = rows;
       meta.innerHTML = '';
-      meta.append(h('b', { text: String(list.length) }), ` stay${list.length === 1 ? '' : 's'}, `, h('b', { text: FD.naira(list.reduce((s, b) => s + b.total, 0)) }));
-      sel = ST.keepSelection(list.map((b) => b.id), sel);
-      body.replaceChildren(...(list.length ? list.map((b) => h('button', { class: 'tr cols-b' + (b.id === sel ? ' on' : ''), type: 'button', 'data-sid': b.id, 'aria-pressed': String(b.id === sel), onclick: () => select(b.id, { reveal: true }) },
-        h('div', { class: 'id' }, disc(b.guest, b.hue), h('div', {}, h('b', { text: b.guest }), h('small', { text: b.ref + ' · ' + b.src + (LIVE && ST.group(b, B).length > 1 ? ` · ${ST.group(b, B).length} rooms` : '') + (b.linked === false ? ' · no code' : '') }))),
-        h('div', {}, `${b.type}`, h('small', { class: 'sub', style: 'display:block;color:var(--muted);font-size:13px', text: 'Room ' + b.room })),
-        h('div', {}, `${FD.fmtDay(b.in)} to ${FD.fmtDay(b.out)}`, h('small', { style: 'display:block;color:var(--muted);font-size:13px', text: `${b.nights} night${b.nights > 1 ? 's' : ''}` })),
-        h('div', { class: 'jr', title: b.note }, h('span', { class: 'pill ' + statusOf(b).cls, text: statusOf(b).word }), h('span', { class: 'bars', 'aria-hidden': 'true' }, FD.STAGES.map((s, i) => h('i', { class: i < b.stage ? 'done' : i === b.stage ? 'cur' : '' })))),
-        h('div', { class: 'num' }, FD.naira(b.total), LIVE && payInfo(b)[1] ? h('small', { class: 'paid ' + payInfo(b)[0], text: payInfo(b)[1] }) : null))) : [h('p', { class: 'foot-note', text: 'No stays match. Try another tab or clear the search.' })]));
-      paintDetail(list.find((b) => b.id === sel));
+      meta.append(h('b', { text: String(rows.length) }), rows.length === list.length ? ` stay${list.length === 1 ? '' : 's'}, ` : ` booking${rows.length === 1 ? '' : 's'} (${plural(list.length, 'room', 'rooms')}), `, h('b', { text: FD.naira(list.reduce((s, b) => s + b.total, 0)) }));
+      const cur = rowOf(sel);
+      sel = ST.keepSelection(rows.map((r) => r.b.id), cur ? cur.b.id : sel);
+      body.replaceChildren(...(rows.length ? rows.map((row) => {
+        const b = row.b, rs = row.rooms, n = rs.length, whole = keyOf(b) ? ST.group(b, B).length : 1;
+        const m = ST.money(rs), uniform = n === 1 || sameState(rs), st = uniform ? statusOf(b) : { cls: 'warn', word: 'Mixed' }, dates = sameDates(rs), span = spanOf(rs);
+        const pay = payInfo(n > 1 ? Object.assign({}, b, { total: m.total, paid: m.paid }) : b);
+        const rooms = n > 1 ? `${n < whole ? n + ' of ' + whole : n} rooms` : whole > 1 ? `1 of ${whole} rooms` : '';
+        const sub = 'display:block;color:var(--muted);font-size:13px';
+        return h('button', { class: 'tr cols-b' + (b.id === sel ? ' on' : ''), type: 'button', 'data-sid': b.id, 'aria-pressed': String(b.id === sel), onclick: () => select(b.id, { reveal: true }) },
+          h('div', { class: 'id' }, disc(b.guest, b.hue), h('div', {}, h('b', { text: b.guest }), h('small', { text: b.ref + ' · ' + b.src + (rooms ? ' · ' + rooms : '') + (b.linked === false ? ' · no code' : '') }))),
+          h('div', {}, n > 1 ? `${n} rooms` : `${b.type}`, h('small', { class: 'sub', style: sub, title: n > 1 ? typesOf(rs) : '', text: n > 1 ? (new Set(rs.map((x) => x.type)).size > 1 ? `${new Set(rs.map((x) => x.type)).size} room types` : rs[0].type) : 'Room ' + b.room })),
+          h('div', {}, n > 1 && !dates ? `${FD.fmtDay(span.from)} to ${FD.fmtDay(span.to)}` : `${FD.fmtDay(b.in)} to ${FD.fmtDay(b.out)}`, h('small', { style: sub, text: n > 1 && !dates ? 'dates differ by room' : `${b.nights} night${b.nights > 1 ? 's' : ''}` })),
+          h('div', { class: 'jr', title: n > 1 ? wordsOf(rs) : b.note }, h('span', { class: 'pill ' + st.cls, text: st.word }), uniform ? h('span', { class: 'bars', 'aria-hidden': 'true' }, FD.STAGES.map((s, i) => h('i', { class: i < b.stage ? 'done' : i === b.stage ? 'cur' : '' }))) : null),
+          h('div', { class: 'num' }, FD.naira(n > 1 ? m.total : b.total), LIVE && pay[1] ? h('small', { class: 'paid ' + pay[0], text: pay[1] }) : null));
+      }) : [h('p', { class: 'foot-note', text: 'No stays match. Try another tab or clear the search.' })]));
+      showDetail(rowOf(sel));
     };
+    // a room of a booking can be opened on its own (its own room number, its own check-out), and the panel has a way back
+    detailEl.addEventListener('click', (e) => {
+      const one = e.target.closest('[data-solo]');
+      if (one) { select(sel, { solo: one.dataset.solo }); return; }
+      if (e.target.closest('[data-back]')) select(sel);
+    });
     body.addEventListener('keydown', (e) => {                      // arrow keys move through the list
       const d = { ArrowDown: 1, ArrowUp: -1 }[e.key];
       if (!d || !e.target.matches('.tr')) return;

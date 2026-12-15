@@ -2,8 +2,8 @@
 // A hotel's own website talks to Alejo here (sql/040_website_channel.sql). Five actions, all POST with a JSON body:
 //   availability  the booking page asks, before the guest pays, whether the chosen rooms are free, and holds them (chat off too)
 //   hello    the chat window asks whether to show itself
-//   chat     a visitor's question, answered only from the hotel's own facts and live room counts
-//   contact  a visitor leaves a name and number: an Inbox item and a message to the staff group
+//   chat     a visitor's question, answered only from the hotel's own facts and live room counts; kept 30 days (sql/053)
+//   contact a visitor leaves a name and number: an Inbox item and a message to the staff group
 //   booking  the website's SERVER sends a copy of a booking it took; needs the hotel's key (x-alejo-key), never used by a browser
 // Deployed with verify_jwt off (visitors have no login). The browser actions are limited to the hotel's website addresses and are
 // rate limited; no key, table or AI credential ever reaches the browser.
@@ -94,6 +94,19 @@ function availabilityText(rows, prices, ci, co, labels) {
   if (!free.length) return `I'm sorry, we have no rooms free ${head}. Try other dates, or leave your number and the front desk will help.`;
   return `Free ${head}:\n` + free.map((r) => { const p = prices[r.room_type]; return `• ${label(labels, r.room_type)}${p == null ? "" : ": " + money(p) + " a night, " + money(p * n) + " in all"}`; }).join("\n");
 }
+// Whether the visitor's own words ask to book, or about a room's price or whether it is free. Decided by code, not left to the model, so
+// the "Book a room" button always appears then (the model sometimes answers from the facts and forgets to ask for it). `names` are the
+// hotel's room names. Not for someone changing or chasing a booking they already have: that is for staff.
+function asksToBook(message, names) {
+  const t = String(message || "").toLowerCase().replace(/room service/g, " ");
+  if (/\b(cancel|refund|change my|modify|already (booked|paid)|my (booking|reservation)|receipt|confirm(ed|ation)? (my|the) )/.test(t)) return false;
+  if (/\b(book|booking|bookings|reserve|reservation|vacan(t|cy|cies)|availab(le|ility)|rooms? (free|left)|free rooms?|any rooms?|wan(t)? (to )?(sleep|stay)|check ?in)\b/.test(t)) return true;
+  const room = /\b(rooms?|apartments?|suites?|studios?|standard|deluxe|executive|bed ?rooms?)\b/.test(t) || (names || []).some((n) => n && t.includes(String(n).toLowerCase()));
+  const price = /\b(how much|prices?|rates?|costs?|charges?|per night|a night|nightly|naira)\b|₦/.test(t);
+  if (!room && !/\b(per night|a night|nightly)\b/.test(t)) return false;   // a price a night is a room's price
+  const have = /\b(do (you|u|una) have|have you|is there|are there|you get|got)\b/.test(t);
+  return price || have;
+}
 // what the visitor is told, decided by code from what the model understood
 function decide(model, { today, phone, availability, photos, pictures }) {
   const call = phone ? ` You can also call us on ${phone}.` : "";
@@ -115,6 +128,28 @@ function decide(model, { today, phone, availability, photos, pictures }) {
   if (answer) return { reply: answer, ask_contact: false, kind, book: !!model.wants_booking };
   if (model.wants_booking) return { reply: "You can book on our booking page. Which dates are you thinking of?", ask_contact: false, kind, book: true };
   return { reply: "I don't have that information. Leave your name and phone number and the front desk will get back to you." + call, ask_contact: true, kind: "question", book: false };
+}
+// for the hotel's own reading of its chats (sql/053): did the visitor get an answer, or does someone need to do something
+function outcome(model, { availability, photos }) {
+  if (!model) return "unanswered";
+  if (model.kind === "emergency" || model.notify_staff === true) return "staff";
+  if (availability || (photos || []).length || model.check_in || model.check_out) return "answered";
+  if (model.wants_photo === true) return "unanswered";
+  return (model.can_answer === true && clip(model.answer, 900)) || model.wants_booking ? "answered" : "unanswered";
+}
+// for the hotel's record of what the booking form was asked (sql/054): the rooms by their names in Alejo, with how many
+// were free where there were not enough. `rooms` is [{id, qty}] from the website, `full` is web_check's answer.
+function askedRooms(rooms, roomMap, full) {
+  const out = new Map(), typeOf = (id) => String(((roomMap || {})[id] || {}).type || "");
+  for (const r of rooms || []) {
+    const type = typeOf(r.id), qty = /^\d{1,2}$/.test(String(r.qty)) ? Number(r.qty) : 0;
+    if (!type || !qty) continue;
+    const row = out.get(type.toLowerCase()) || { type, qty: 0 };
+    row.qty += qty;
+    out.set(type.toLowerCase(), row);
+  }
+  for (const f of full || []) for (const id of f.ids || []) { const row = out.get(typeOf(id).toLowerCase()); if (row) row.free = Number(f.free) || 0; }
+  return [...out.values()].sort((a, b) => a.type.localeCompare(b.type));
 }
 function contactFrom(body) {
   const name = clip(body.name, 80).replace(/\s+/g, " "), phone = clip(body.phone, 30), question = clip(body.question, 500);
@@ -197,6 +232,15 @@ Deno.serve(async (req) => {
         p_check_in: isDate(body.check_in) ? body.check_in : null, p_check_out: isDate(body.check_out) ? body.check_out : null, p_rooms: rooms,
         p_hold: body.hold === true, p_phone: clip(body.phone, 30), p_minutes: body.pay === "bank_transfer" ? 30 : 20 });
       if (error) throw new Error("web_check: " + error.message);
+      const asked = askedRooms(rooms, channel.room_map, data?.full);
+      const todayThere = new Intl.DateTimeFormat("en-CA", { timeZone: hotel.timezone || "Africa/Lagos" }).format(new Date());
+      if (data?.ok && asked.length && validStay(body.check_in, body.check_out, todayThere)) {
+        // one row per visitor, stay and choice (the form asks again on every change); a failure here never reaches the guest
+        const { error: kept } = await db.from("web_searches").upsert({ hotel_id: hotel.id, visitor: who, at: new Date().toISOString(),
+          check_in: body.check_in, check_out: body.check_out, picked: asked.map((x) => x.type + " x" + x.qty).join(", "), rooms: asked,
+          is_full: asked.some((x) => x.free != null) }, { onConflict: "hotel_id,visitor,check_in,check_out,picked" });
+        if (kept) console.error("web_searches", kept.message);
+      }
       const { data: tel } = await db.from("hotel_settings").select("value").eq("hotel_id", hotel.id).eq("key", "HOTEL_PHONE").maybeSingle();
       return json({ ok: !!data?.ok, full: data?.full ?? [], held: !!data?.held, phone: tel?.value || "" }, 200, origin);
     }
@@ -259,7 +303,15 @@ Deno.serve(async (req) => {
         if (error) console.error("pick_photos", error.message);
         else photos = (data || []).map((r) => ({ url: `${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/hotel-photos/${r.path}`, name: label(labels, r.subject) }));
       }
-      return json({ ...decide(model, { today, phone, availability, photos, pictures }), photos, booking_url: channel.booking_url }, 200, origin);
+      const said = decide(model, { today, phone, availability, photos, pictures });
+      if (said.kind !== "emergency" && asksToBook(message, [...Object.keys(prices), ...Object.keys(prices).map((n) => label(labels, n))])) said.book = true;
+      // `convo` is only sent by a chat window that tells the visitor the chat is saved; without it nothing is kept
+      const convo = clip(body.convo, 64);
+      if (convo) {
+        const { error } = await db.from("web_chats").insert({ hotel_id: hotel.id, convo, question: message, reply: clip(said.reply, 2000), outcome: outcome(model, { availability, photos }) });
+        if (error) console.error("web_chats", error.message);   // the visitor still gets their answer
+      }
+      return json({ ...said, photos, booking_url: channel.booking_url }, 200, origin);
     }
 
     return json({ error: "Unknown action." }, 400, origin);

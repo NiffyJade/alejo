@@ -212,12 +212,14 @@
   /* ---------- managing bookings: every change is a database function that checks availability and that the caller is staff ---------- */
   const REASONS = {
     name: () => "Enter the guest's name.",
-    dates: () => 'Check the dates: check-out must be after check-in, check-in cannot be in the past, and a stay can be at most 90 nights (a block, 365).',
+    dates: () => 'Check the dates: check-out must be after check-in, check-in can be at most 7 days ago, and a stay can be at most 90 nights (a block, 365).',
     room_type: () => 'Choose a room type.',
     sold_out: (r) => 'No ' + (r.room_type || '') + ' rooms are free for those dates.',
     room_taken: () => 'That room number is already used by another stay on those dates.',
     amount: () => 'Enter a valid amount.',
-    not_today: () => 'A guest can only be checked in now when they arrive today.',
+    not_today: () => 'A guest can only be checked in now when they arrive today or earlier.',
+    too_many: () => 'Choose between 1 and 60 rooms at a time.',
+    not_left: () => 'A guest can be recorded as already gone only when their check-out day is today or earlier.',
     already: () => 'This booking is already cancelled.',
     in_house: () => 'This guest is checked in. Check them out instead of cancelling.',
     done: () => 'This stay is already finished.',
@@ -258,14 +260,27 @@
     availability: (ci, co) => rest('rpc/staff_availability', { method: 'POST', body: JSON.stringify({ p_hotel: HOTEL.id, p_check_in: ci, p_check_out: co }) }),
     create: (a) => call('staff_create_booking', { p_hotel: HOTEL.id, p_name: a.name, p_phone: a.phone || null, p_room_type: a.type, p_check_in: a.ci, p_check_out: a.co, p_source: a.source,
       p_room_number: a.room || null, p_check_in_now: !!a.checkInNow, p_paid: a.paid || 0, p_payment_method: a.method || null,
-      p_guest_id: a.guestId || null, p_discount: a.discount || 0, p_discount_reason: a.discountReason || null, p_price: a.price == null ? null : a.price }),
+      p_guest_id: a.guestId || null, p_discount: a.discount || 0, p_discount_reason: a.discountReason || null, p_price: a.price == null ? null : a.price, p_left: !!a.left }),
     createGroup: (a) => call('staff_create_group', { p_hotel: HOTEL.id, p_name: a.name, p_phone: a.phone || null, p_check_in: a.ci, p_check_out: a.co, p_rooms: a.rooms, p_source: a.source,
-      p_check_in_now: !!a.checkInNow, p_paid: a.paid || 0, p_payment_method: a.method || null, p_guest_id: a.guestId || null, p_discount_reason: a.discountReason || null }),
+      p_check_in_now: !!a.checkInNow, p_paid: a.paid || 0, p_payment_method: a.method || null, p_guest_id: a.guestId || null, p_discount_reason: a.discountReason || null, p_left: !!a.left }),
     discount: (id, percent, reason, price) => call('staff_set_discount', { p_id: id, p_percent: percent, p_reason: reason || null, p_price: price == null ? null : price }),
     cancel: (id, reason, refund, all) => call('staff_cancel_booking', { p_id: id, p_reason: reason || null, p_refund: !!refund, p_all: !!all }),
     remove: (id, all, reason) => call('staff_delete_booking', { p_id: id, p_all: !!all, p_reason: reason || null }),
     status: (id, action) => call('staff_set_status', { p_id: id, p_action: action }),
+    statusMany: async (ids, action) => {
+      const r = await call('staff_set_status_many', { p_ids: ids, p_action: action });
+      r.failed = (r.failed || []).map((f) => Object.assign({}, f, { text: (REASONS[f.reason] || (() => 'it could not be done'))(f).replace(/\.$/, '') }));
+      return r;
+    },
     room: (id, room) => call('staff_set_room', { p_id: id, p_room: room }),
+    checkout: async (id, day, all) => {
+      try { return await call(all ? 'staff_set_checkout_all' : 'staff_set_checkout', { p_id: id, p_check_out: day }); }
+      catch (e) {
+        if (e.reason === 'dates') e.message = all ? 'That check-out day does not work for every room: it must be after each room\'s check-in day, not before today for a guest who is here, and within 90 nights.' : 'Choose a check-out day after the check-in day (not before today for a guest who is here), within 90 nights.';
+        else if (e.reason === 'done') e.message = 'This stay is finished, so its dates cannot change.';
+        throw e;
+      }
+    },
     pay: (id, amount, method, note) => call('staff_record_payment', { p_id: id, p_amount: amount, p_method: method || null, p_note: note || null }),
     payGroup: (id, amount, method, note) => call('staff_record_group_payment', { p_id: id, p_amount: amount, p_method: method || null, p_note: note || null }),
     undoPay: (paymentId) => call('staff_undo_payment', { p_payment_id: paymentId }),
@@ -415,6 +430,10 @@
     changePassword: () => passwordDialog(false),
     ratings: (days) => rest('rpc/ratings_report', { method: 'POST', body: JSON.stringify({ p_hotel: HOTEL.id, p_days: days }) }),
     report: (days) => rest('rpc/enquiry_report', { method: 'POST', body: JSON.stringify({ p_hotel: HOTEL.id, p_days: days }) }),
+    // the dates and rooms visitors tried on the website's booking form, newest first (sql/054): managers and up
+    webSearches: (days) => rest(hq('web_searches?select=visitor,at,check_in,check_out,rooms,is_full&order=at.desc&limit=1000&at=gte.' + new Date(Date.now() - days * 86400000).toISOString())),
+    // what visitors asked the chat on the hotel's website, newest first (sql/053): managers and up
+    webChats: (days) => rest(hq('web_chats?select=convo,at,question,reply,outcome&order=at.desc&limit=500&at=gte.' + new Date(Date.now() - days * 86400000).toISOString())),
     earnings: (from, to) => rest('rpc/earnings_report', { method: 'POST', body: JSON.stringify({ p_hotel: HOTEL.id, p_from: from, p_to: to }) }),   // owner only (sql/029): the database refuses anyone else
     earningsForManagers: async () => { const r = await rest('hotels?select=earnings_for_managers&id=eq.' + HOTEL.id).catch(() => null); return !!(r && r[0] && r[0].earnings_for_managers); },
     setEarningsForManagers: (on) => rest('rpc/owner_set_earnings_access', { method: 'POST', body: JSON.stringify({ p_hotel: HOTEL.id, p_on: !!on }) }),

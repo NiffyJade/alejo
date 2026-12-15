@@ -39,7 +39,7 @@ begin
   -- validations
   assert staff_create_booking(HID, '', null, 'Standard', d, d + 1)->>'reason' = 'name', 'empty name';
   assert staff_create_booking(HID, 'A', null, 'Standard', d, d)->>'reason' = 'dates', 'same-day dates';
-  assert staff_create_booking(HID, 'A', null, 'Standard', today - 1, today + 1)->>'reason' = 'dates', 'past dates';
+  assert staff_create_booking(HID, 'A', null, 'Standard', today - 8, today + 1)->>'reason' = 'dates', 'more than 7 days back';
   assert staff_create_booking(HID, 'A', null, 'Standard', d, d + 100)->>'reason' = 'dates', '100 nights';
   assert staff_create_booking(HID, 'A', null, 'Penthouse', d, d + 1)->>'reason' = 'room_type', 'unknown type';
   assert staff_create_booking(HID, 'A', null, 'Standard', d, d + 1, 'walk-in', null, false, -5)->>'reason' = 'amount', 'negative paid';

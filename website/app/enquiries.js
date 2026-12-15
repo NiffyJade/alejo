@@ -97,14 +97,95 @@
       lastReport = r; render(r); $('#eqerr').textContent = '';
     } catch (e) { if (mine === loading) $('#eqerr').textContent = 'Could not load the figures: ' + (e.message || 'try again.'); }
   };
+  // what visitors asked the chat on the hotel's own website (sql/053), one box per chat, the newest chat first
+  const SAMPLE_CHATS = () => {
+    const at = (min) => new Date(Date.now() - min * 60e3).toISOString();
+    return [{ convo: 'b', at: at(40), question: 'Do you have a swimming pool?', reply: "I don't have that information. Leave your name and phone number and the front desk will get back to you.", outcome: 'unanswered' },
+      { convo: 'a', at: at(200), question: 'What time is check-in?', reply: 'Check-in is from 2 pm and check-out is by 12 noon.', outcome: 'answered' }];
+  };
+  const when = (iso) => new Date(iso).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true,
+    timeZone: ((A && A.hotel && A.hotel() && A.hotel().timezone) || 'Africa/Lagos') });
+  const PAGE = 10;
+  let chats = [], shown = PAGE, chatLoad = 0, chatsLoaded = false;
+
+  const talk = (ms) => {
+    const missed = ms.some((m) => m.outcome === 'unanswered');
+    return h('article', { class: 'wc-talk' },
+      h('div', { class: 'wc-head' }, h('b', { text: when(ms[0].at) }), h('span', { text: plural(ms.length, 'question', 'questions') }),
+        ms.some((m) => m.outcome === 'staff') && h('span', { class: 'pill warn', text: 'Needs a person' }),
+        missed && h('span', { class: 'pill neg', text: 'Could not answer' })),
+      ms.map((m) => [h('p', { class: 'wc-q' }, h('span', { class: 'sr', text: 'Visitor: ' }), m.question), h('p', { class: 'wc-a' }, h('span', { class: 'sr', text: 'Alejo: ' }), m.reply)]),
+      missed && h('a', { class: 'wc-fix', href: '/app/knowledge.html', text: 'Add the missing answer in Facts' }));
+  };
+  const renderChats = () => {
+    const byChat = new Map();                                     // rows come newest first, so the chats are in order of their latest message
+    for (const m of chats) { if (!byChat.has(m.convo)) byChat.set(m.convo, []); byChat.get(m.convo).unshift(m); }
+    const list = [...byChat.values()];
+    $('#wclist').replaceChildren(...(list.length ? list.slice(0, shown).map(talk) :
+      [h('p', { class: 'foot-note', text: `No website chats in the last ${days} days. Chats appear here once the chat window on your website is used.` })]));
+    $('#wcmore').hidden = list.length <= shown;
+  };
+  const loadChats = async () => {
+    const mine = ++chatLoad;
+    try {
+      const rows = LIVE ? await (chatsLoaded ? A.webChats(days) : A.keepTrying(() => A.webChats(days))) : SAMPLE_CHATS();
+      if (mine !== chatLoad) return;
+      chats = rows || []; chatsLoaded = true; renderChats(); $('#wcerr').textContent = '';
+    } catch (e) { if (mine === chatLoad) $('#wcerr').textContent = 'Could not load the website chats: ' + (e.message || 'try again.'); }
+  };
+  $('#wcmore').addEventListener('click', () => { shown += PAGE; renderChats(); });
+
+  // dates and rooms tried on the website's booking form (sql/054). The form asks again at every change, so a visitor's checks
+  // for one stay are shown as one line: the latest choice, or the latest one that could not be met if there was one.
+  const SAMPLE_SEARCHES = () => {
+    const at = (min) => new Date(Date.now() - min * 60e3).toISOString();
+    return [{ visitor: 'a', at: at(90), check_in: '2026-10-30', check_out: '2026-11-01', rooms: [{ type: 'Deluxe', qty: 2, free: 1 }], is_full: true },
+      { visitor: 'b', at: at(300), check_in: '2026-11-02', check_out: '2026-11-03', rooms: [{ type: 'Standard', qty: 1 }], is_full: false }];
+  };
+  let searches = [], wsShown = PAGE, searchLoad = 0, searchesLoaded = false;
+  const nightCount = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
+
+  const renderSearches = () => {
+    const byStay = new Map();                                     // rows come newest first
+    for (const s of searches) {
+      const key = s.visitor + '|' + s.check_in + '|' + s.check_out, had = byStay.get(key);
+      if (!had) byStay.set(key, { ...s });
+      else if (s.is_full && !had.is_full) Object.assign(had, { rooms: s.rooms, is_full: true });   // the time stays that of the latest check
+    }
+    const list = [...byStay.values()];
+    const visitors = new Set(list.map((s) => s.visitor)).size, turned = new Set(list.filter((s) => s.is_full).map((s) => s.visitor)).size;
+    $('#wssum').textContent = list.length ? `${plural(visitors, 'visitor', 'visitors')} checked dates. ${turned ? plural(turned, 'was', 'were') + ' told there were not enough rooms.' : 'Nobody was told there were not enough rooms.'}` : '';
+    $('#wstable').hidden = !list.length && searchesLoaded;
+    $('#wslist').replaceChildren(...list.slice(0, wsShown).map((s) => {
+      const n = nightCount(s.check_in, s.check_out), short = (s.rooms || []).filter((r) => r.free != null);
+      return h('div', { class: 'tr cols-s', role: 'row' },
+        h('div', { role: 'cell' }, `${FD.fmtDay(s.check_in)} to ${FD.fmtDay(s.check_out)} (${plural(n, 'night', 'nights')})`),
+        h('div', { role: 'cell' }, (s.rooms || []).map((r) => `${r.qty} × ${r.type}`).join(', ')),
+        h('div', { role: 'cell' }, short.length ? h('span', { class: 'pill neg', text: short.map((r) => (r.free ? `${r.type}: only ${r.free} free` : `${r.type}: full`)).join('; ') })
+          : h('span', { class: 'pill pos', text: 'Rooms free' })),
+        h('div', { role: 'cell', text: ago(s.at) }));
+    }));
+    if (!list.length && searchesLoaded) $('#wssum').textContent = `Nobody has checked dates on your website in the last ${days} days.`;
+    $('#wsmore').hidden = list.length <= wsShown;
+  };
+  const loadSearches = async () => {
+    const mine = ++searchLoad;
+    try {
+      const rows = LIVE ? await (searchesLoaded ? A.webSearches(days) : A.keepTrying(() => A.webSearches(days))) : SAMPLE_SEARCHES();
+      if (mine !== searchLoad) return;
+      searches = rows || []; searchesLoaded = true; renderSearches(); $('#wserr').textContent = '';
+    } catch (e) { if (mine === searchLoad) $('#wserr').textContent = 'Could not load the dates checked: ' + (e.message || 'try again.'); }
+  };
+  $('#wsmore').addEventListener('click', () => { wsShown += PAGE; renderSearches(); });
+
   document.querySelectorAll('[data-days]').forEach((b) => b.addEventListener('click', () => {
-    days = Number(b.dataset.days);
+    days = Number(b.dataset.days); shown = PAGE; wsShown = PAGE;
     document.querySelectorAll('[data-days]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-    load();
+    load(); loadChats(); loadSearches();
   }));
 
   paintToggle();
-  await load().finally(releaseBoot);
+  await Promise.all([load(), loadChats(), loadSearches()]).finally(releaseBoot);
   let last = Date.now();
-  window.addEventListener('alejo:data', () => { if (Date.now() - last > 30000) { last = Date.now(); load(); paintToggle(); } });   // not on every message: the report is a heavier query
+  window.addEventListener('alejo:data', () => { if (Date.now() - last > 30000) { last = Date.now(); load(); loadChats(); loadSearches(); paintToggle(); } });   // not on every message: the report is a heavier query
 })();

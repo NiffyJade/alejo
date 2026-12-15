@@ -103,6 +103,30 @@
   const checkedIn = (b, r) => (r && r.nights_added > 0
     ? `${b.guest} is checked in. The stay now starts today: ${r.nights_added} more night${r.nights_added === 1 ? '' : 's'}.`
     : `${b.guest} is checked in.`);
+  // several rooms of one booking at once: the database moves each room by the same rules as one by one and reports any it could not
+  const roomWord = (n) => `${n} room${n === 1 ? '' : 's'}`;
+  const bulkStatus = async (btn, b) => {
+    const out = btn.dataset.act === 'checkout', ids = btn.dataset.sids.split(','), rooms = ids.map((id) => FD.bookings.find((x) => x.id === id)).filter(Boolean);
+    if (!rooms.length) return;
+    if (out) {
+      const owed = ST.money(ST.group(b, FD.bookings)).balance, early = rooms.filter((x) => x.out > today()).length;
+      const lines = [`Check out ${roomWord(rooms.length)} for ${b.guest}?`];
+      if (early) lines.push(`${roomWord(early)} ${early === 1 ? 'is' : 'are'} booked beyond today. ${early === 1 ? 'That stay' : 'Those stays'} will end today and the nights not used are not charged.`);
+      if (owed > 0) lines.push(`The booking still owes ${FD.naira(owed)}.`);
+      if (!confirm(lines.join('\n\n'))) return;
+    } else {
+      const early = rooms.filter((x) => x.in > today()).length;
+      if (!confirm(`Check in ${roomWord(rooms.length)} for ${b.guest}?` + (early ? `\n\n${roomWord(early)} ${early === 1 ? 'is' : 'are'} booked for a later day. ${early === 1 ? 'That stay' : 'Those stays'} will start today, with the extra nights at the price it was sold at.` : ''))) return;
+    }
+    busy(btn, true);
+    try {
+      const r = await A.manage.statusMany(ids, out ? 'checkout' : 'checkin');
+      const word = out ? 'Checked out' : 'Checked in', bad = (r.failed || []).length;
+      const why = bad ? [...new Set(r.failed.map((f) => f.text || f.reason))].join('; ') : '';
+      say(!bad ? `${word} ${roomWord(r.done)} for ${b.guest}.` : r.done ? `${word} ${r.done} of ${ids.length} rooms for ${b.guest}. ${roomWord(bad)} could not be done: ${why}.` : `Nothing changed: ${why}.`);
+      await A.refresh();
+    } catch (err) { say(err.message || 'That did not work.'); busy(btn, false); }
+  };
   const run = async (btn, errEl, fn) => {
     errEl.textContent = ''; busy(btn, true);
     try { await fn(); } catch (e) { errEl.textContent = e.message || 'That did not work.'; } finally { busy(btn, false); }
@@ -185,23 +209,39 @@
 
   /* ---------- new booking ---------- */
   const openNew = (prefill) => {
-    const t0 = today(), MAX_NIGHTS = 90;
+    const t0 = today(), MAX_NIGHTS = 90, BACK_DAYS = 7, tBack = addDays(t0, -BACK_DAYS);   // a stay that began up to a week ago can still be written down (sql/056)
     let picked = null;                                              // a returning guest chosen from the search (sql/037)
+    let touched = false;                                            // the desk has chosen for themselves whether the guest is here or has left
     const f = {
       find: input({ type: 'search', autocomplete: 'off', placeholder: 'Type a name or phone number', 'aria-label': 'Find a returning guest' }),
       name: input({ type: 'text', required: true, maxlength: 80, autocomplete: 'off' }),
       phone: input({ type: 'tel', inputmode: 'tel', autocomplete: 'off', placeholder: '0803 000 0000' }),
-      ci: input({ type: 'date', required: true, min: t0, value: t0 }),
+      ci: input({ type: 'date', required: true, min: tBack, value: t0 }),
       nights: input({ type: 'number', required: true, min: '1', max: String(MAX_NIGHTS), step: '1', value: '1', inputmode: 'numeric' }),
       co: input({ type: 'date', required: true, min: addDays(t0, 1), value: addDays(t0, 1) }),
       source: select([['walk-in', 'Walk-in'], ['phone', 'Phone call'], ['booking.com', 'Booking.com'], ['online', 'Online or another platform'], ['other', 'Other']]),
       room: input({ type: 'text', maxlength: 20, autocomplete: 'off', placeholder: 'Optional, for example 204' }),
       now: h('input', { type: 'checkbox' }),
+      left: h('input', { type: 'checkbox' }),
       paid: input({ type: 'number', min: '0', step: 'any', placeholder: '0', inputmode: 'decimal' }),
       method: select(METHODS),
       dreason: input({ type: 'text', maxlength: 200, autocomplete: 'off', placeholder: 'Optional, for example regular guest' }),
     };
     const nowRow = h('label', { class: 'mcheck' }, f.now, 'The guest is here now: check them in');
+    const leftRow = h('label', { class: 'mcheck', hidden: true }, f.left, 'The guest has already left: record them as checked out');
+    const lateNote = h('p', { class: 'mhint', hidden: true, text: 'This stay began before today. It is saved with its real dates and marked as entered late, which the manager can see.' });
+    // Whether the guest is here or gone: a stay that began before today is ticked for the desk (gone if its check-out day has passed), until they choose.
+    const syncState = () => {
+      const started = !!f.ci.value && f.ci.value <= t0, past = !!f.ci.value && f.ci.value < t0;
+      const own = lines.some((l) => l.nights.value !== '' || l.arrives.value !== '');
+      const over = started && !!f.co.value && f.co.value <= t0 && !own;
+      if (!touched) { f.left.checked = past && over; f.now.checked = past && !f.left.checked; }
+      leftRow.hidden = !over; if (leftRow.hidden) f.left.checked = false;
+      nowRow.hidden = !started || f.left.checked; if (nowRow.hidden) f.now.checked = false;
+      lateNote.hidden = !past;
+    };
+    f.now.addEventListener('change', () => { touched = true; syncState(); });
+    f.left.addEventListener('change', () => { touched = true; syncState(); });
     const part = (title, ...kids) => h('section', { class: 'mpart' }, h('h3', { text: title }), kids);
     // Free rooms, kept current as the dates or rooms change. When every room has the booking's dates it is one line for all room types;
     // when some have their own dates it checks each room line on its own dates (rooms of a type that overlap are counted together).
@@ -257,13 +297,14 @@
       reasonField.hidden = !q.rows.some((r) => r.ok && r.rate < r.list);
       roomField.hidden = q.rooms > 1;                              // with several rooms, each number is set on its own stay
       submit.textContent = q.rooms > 1 ? `Create booking for ${q.rooms} rooms` : 'Create booking';
+      syncState();
       avail.update();
     };
     const addLine = () => {
       const type = select(FD.roomTypes.map((r) => [r.name, `${r.name}, ${FD.naira(r.rate)}`]));
       const qty = input({ type: 'number', required: true, min: '1', max: '30', step: '1', value: '1', inputmode: 'numeric' });
       const nights = input({ type: 'number', min: '1', max: String(MAX_NIGHTS), step: '1', inputmode: 'numeric', 'aria-label': 'How many nights these rooms stay' });
-      const arrives = input({ type: 'date', min: t0, 'aria-label': 'Day these rooms arrive' });
+      const arrives = input({ type: 'date', min: tBack, 'aria-label': 'Day these rooms arrive' });
       const d = discountPair(() => listOf(type.value), () => updatePrice());
       const line = { type, qty, nights, arrives, d, priceNote: h('span', {}), datesNote: h('small', { class: 'mhint' }) };
       // rare cases stay out of sight until asked for; closing one puts the room back on the booking's dates or the normal price
@@ -297,8 +338,7 @@
       const n = Math.min(MAX_NIGHTS, Math.floor(Number(f.nights.value) || 0));
       if (n >= 1) f.co.value = addDays(f.ci.value, n);
       f.co.min = addDays(f.ci.value, 1);
-      nowRow.hidden = f.ci.value !== t0;
-      if (nowRow.hidden) f.now.checked = false;
+      syncState();
       avail.update(); updatePrice();
     };
     f.ci.addEventListener('change', () => sync('ci'));
@@ -352,7 +392,9 @@
           if (v !== '') o[l.d.mode() === 'price' ? 'price' : 'discount'] = Number(v);
           return o;
         });
-        const base = { name: f.name.value, phone: f.phone.value, ci: q.rooms === 1 ? q.rows[0].ci : f.ci.value, co: q.rooms === 1 ? q.rows[0].co : f.co.value, source: f.source.value, checkInNow: f.now.checked && !nowRow.hidden && (q.rooms > 1 || q.rows[0].ci === t0),
+        const here = f.now.checked && !nowRow.hidden, gone = f.left.checked && !leftRow.hidden;
+        if (q.rows.some((r) => r.ci && r.ci < t0) && !here && !gone) throw new Error('This stay began before today. Tick "The guest is here now" or "The guest has already left", or choose a later check-in day.');
+        const base = { name: f.name.value, phone: f.phone.value, ci: q.rooms === 1 ? q.rows[0].ci : f.ci.value, co: q.rooms === 1 ? q.rows[0].co : f.co.value, source: f.source.value, checkInNow: here && (q.rooms > 1 || q.rows[0].ci <= t0), left: gone,
           paid: Number(f.paid.value || 0), method: f.method.value, guestId: picked ? picked.id : null, discountReason: f.dreason.value };
         let r;
         try {
@@ -383,7 +425,7 @@
       part('Summary', price, avail.el),
       part('Payment', h('div', { class: 'mgrid' }, field('Amount paid so far (₦)', f.paid, 'One amount covers all the rooms.'), field('Payment method', f.method)),
         h('div', { class: 'mgrid' }, field('Source', f.source), roomField),
-        nowRow),
+        nowRow, leftRow, lateNote),
       h('div', { class: 'mact' }, submit, h('button', { class: 'btn line', type: 'button', onclick: () => dlg.close(), text: 'Cancel' })), err);
     addLine();
     show('New booking', form);
@@ -547,6 +589,37 @@
         .concat(b.rating ? [['Guest rating', b.rating + ' out of 5']] : [])
         .flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { text: v })]));
 
+    // check-out day: make the stay longer or shorter (sql/058). The price follows the nights; payments stay as they are.
+    const canMove = b.status === 'booked' || b.status === 'checked_in';
+    const outDay = input({ type: 'date', value: b.out, min: addDays(b.status === 'checked_in' ? (b.in > today() ? b.in : today()) : b.in, b.status === 'checked_in' && b.in <= today() ? 0 : 1), max: addDays(b.in, 90), 'aria-label': 'New check-out day', disabled: !canMove });
+    const outHint = h('p', { class: 'mhint' });
+    const rateNow = b.nights ? money0(b.total / b.nights) : 0;
+    // a booking of several rooms: one tick moves every room that is still booked or in house to the same day
+    const live = rooms.filter((x) => x.status === 'booked' || x.status === 'checked_in');
+    const allBox = live.length > 1 ? h('input', { type: 'checkbox', checked: true }) : null;
+    const allRow = allBox ? h('label', { class: 'mcheck' }, allBox, h('span', { text: `Change all ${live.length} rooms of this booking to this day` })) : null;
+    const set = () => (allBox && allBox.checked ? live : [b]);
+    const sums = (day) => set().reduce((s, x) => { const n = nightsTo(x.in, day), r = x.nights ? x.total / x.nights : 0; return { was: s.was + x.total, now: s.now + r * n, nights: s.nights + n - x.nights }; }, { was: 0, now: 0, nights: 0 });
+    const outSums = () => {
+      const n = nightsTo(b.in, outDay.value);
+      if (!outDay.value || n < 1 || (outDay.value === b.out && !(allBox && allBox.checked && live.some((x) => x.out !== b.out)))) { outHint.textContent = ''; return; }
+      const s = sums(outDay.value), many2 = set().length > 1;
+      outHint.textContent = (many2 ? `${plural(set().length, 'room', 'rooms')}: ${s.nights > 0 ? plural(s.nights, 'night', 'nights') + ' more' : s.nights < 0 ? plural(-s.nights, 'night', 'nights') + ' fewer' : 'same nights'} in all. ` : `${plural(n, 'night', 'nights')} in all. `) +
+        `The ${many2 ? 'rooms come' : 'stay comes'} to ${FD.naira(Math.round(s.now))} (was ${FD.naira(s.was)}).`;
+    };
+    outDay.addEventListener('input', outSums);
+    if (allBox) allBox.addEventListener('change', outSums);
+    const saveOut = h('button', { class: 'btn line', type: 'button', text: 'Save check-out day', disabled: !canMove });
+    saveOut.addEventListener('click', () => run(saveOut, err, async () => {
+      const every = !!(allBox && allBox.checked);
+      if (!outDay.value || (outDay.value === b.out && !(every && live.some((x) => x.out !== b.out)))) { err.textContent = 'Choose a different check-out day.'; return; }
+      const s = sums(outDay.value), k = set().length;
+      if (!confirm(k > 1 ? `Move the check-out of all ${k} rooms of ${b.guest} to ${FD.fmtDay(outDay.value)}?\n\nThe rooms come to ${FD.naira(Math.round(s.now))} (was ${FD.naira(s.was)}). Payments stay as they are. If any room cannot move, none do.`
+        : `Move ${b.guest}'s check-out from ${FD.fmtDay(b.out)} to ${FD.fmtDay(outDay.value)}?\n\nThe stay comes to ${FD.naira(Math.round(s.now))} (was ${FD.naira(s.was)}). Payments stay as they are.`)) return;
+      await A.manage.checkout(b.id, outDay.value, every);
+      await after(k > 1 ? `Check-out of ${k} rooms moved to ${FD.fmtDay(outDay.value)}.` : `Check-out moved to ${FD.fmtDay(outDay.value)}.`);
+    }));
+
     // room number
     const room = input({ type: 'text', maxlength: 20, autocomplete: 'off', value: b.roomNo, 'aria-label': 'Room number', placeholder: 'Room number' });
     const saveRoom = h('button', { class: 'btn line', type: 'button', text: 'Save room', disabled: b.status === 'checked_out' });
@@ -639,6 +712,8 @@
       kv,
       actions.length ? h('div', { class: 'mact' }, actions) : null,
       end.buttons.length ? h('div', { class: 'mact' }, end.buttons) : null, ...end.boxes,
+      h('div', { class: 'msec' }, h('h3', { text: 'Check-out day' }), canMove ? null : h('p', { class: 'mhint', text: 'This stay is finished, so its dates cannot change.' }),
+        h('div', { class: 'mact' }, outDay, saveOut), allRow, outHint),
       together,
       discountBox,
       h('div', { class: 'msec' }, h('h3', { text: 'Room number' }), h('div', { class: 'mact' }, room, saveRoom)),
@@ -775,6 +850,7 @@
     if (!btn || btn.disabled) return;
     const b = FD.bookings.find((x) => x.id === btn.dataset.sid);
     if (!b) return;
+    if (btn.dataset.sids) { bulkStatus(btn, b); return; }
     if (btn.dataset.act === 'manage') { openStay(b.id); return; }
     if (btn.dataset.act === 'slip') { openSlip(b); return; }
     const out = btn.dataset.act === 'checkout';

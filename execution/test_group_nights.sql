@@ -72,7 +72,7 @@ begin
   perform set_config('request.jwt.claims', json_build_object('email', 'nt.staff@test.invalid', 'role', 'authenticated')::text, true);
   assert staff_create_group(h, 'X', null, t, t + 2, '[{"type":"Studio","qty":1,"check_in":"soon"}]')->>'reason' = 'dates', 'not a date';
   assert staff_create_group(h, 'X', null, t, t + 2, '[{"type":"Studio","qty":1,"check_in":"2026-02-31"}]')->>'reason' = 'dates', 'no such day';
-  assert staff_create_group(h, 'X', null, t, t + 2, jsonb_build_array(jsonb_build_object('type','Studio','qty',1,'check_in',(t - 1)::text)))->>'reason' = 'dates', 'in the past';
+  assert staff_create_group(h, 'X', null, t, t + 2, jsonb_build_array(jsonb_build_object('type','Studio','qty',1,'check_in',(t - 8)::text)))->>'reason' = 'dates', 'more than 7 days in the past';
   reset role;
   assert not exists (select 1 from guests where hotel_id = h and name = 'X'), 'nothing entered';
 

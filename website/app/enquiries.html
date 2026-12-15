@@ -48,6 +48,24 @@
     <h2 id="h-funnel">From first message to booking</h2>
     <div class="funnel" id="eqfunnel" data-skel="bars:4"></div>
   </section>
+  <section class="eqsec" aria-labelledby="h-web">
+    <h2 id="h-web">Website chats</h2>
+    <p class="hint">What visitors asked the chat on your website, and what Alejo answered. Chats are deleted after 30 days.</p>
+    <p class="merr" id="wcerr" role="alert"></p>
+    <div id="wclist" class="wc" data-skel="rows:3"></div>
+    <button class="btn line" id="wcmore" type="button" hidden>Show older chats</button>
+  </section>
+  <section class="eqsec" aria-labelledby="h-ws">
+    <h2 id="h-ws">Dates checked on your website</h2>
+    <p class="hint">What visitors tried on your website's booking form. A check is not a booking. Kept for 30 days.</p>
+    <p class="merr" id="wserr" role="alert"></p>
+    <p class="ws-sum" id="wssum"></p>
+    <div class="tbl" role="table" aria-label="Dates checked on your website" id="wstable">
+      <div class="th cols-s" role="row"><div>Stay</div><div>Rooms wanted</div><div>Answer</div><div>Checked</div></div>
+      <div id="wslist" data-skel="rows:3"></div>
+    </div>
+    <button class="btn line" id="wsmore" type="button" hidden>Show older checks</button>
+  </section>
   <section class="eqsec" aria-labelledby="h-open">
     <h2 id="h-open">Still thinking</h2>
     <p class="hint">Asked about rooms, did not book, last message within 3 days.</p>
@@ -65,7 +83,7 @@
       <button class="tog" id="eqtoggle" type="button" role="switch" aria-checked="true" aria-label="Follow up unfinished bookings"></button></div>
     <p class="sr" id="eqstatus" role="status" aria-live="polite"></p>
   </section>
-  <p class="foot-note">An enquiry is one Telegram conversation (a gap of more than 12 hours starts a new one). Phone calls are not counted here yet. "Booked" means the same person booked on Telegram during or within 2 days of the conversation.</p>
+  <p class="foot-note">An enquiry is one Telegram conversation (a gap of more than 12 hours starts a new one). Website chats, website date checks and phone calls are not counted in the figures yet. "Booked" means the same person booked on Telegram during or within 2 days of the conversation.</p>
 </main>
 </div>
 </div>

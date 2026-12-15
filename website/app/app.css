@@ -601,6 +601,21 @@ body { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-ins
 .cols-r { grid-template-columns: minmax(180px, 2fr) 110px 120px 150px; }
 @media (max-width: 600px) { .cols-r > * { grid-column: auto; } }
 a.pill { text-decoration: none; }
+/* website chats on Enquiries: the visitor's words on the right, Alejo's on the left, as in the chat window */
+.wc { display: grid; gap: 12px; max-width: 760px; margin-top: 8px; }
+.wc-talk { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--edge); border-radius: var(--r-ctl); padding: 14px; }
+.wc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; font-size: 14px; }
+.wc-head span:not(.pill) { color: var(--muted); }
+.wc-q, .wc-a { max-width: 85%; margin: 0; padding: 8px 12px; border-radius: var(--r-ctl); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.wc-q { align-self: flex-end; background: var(--ink); color: #fff; }
+.wc-a { align-self: flex-start; background: var(--raised); }
+.wc-fix { align-self: flex-start; color: var(--ai); font-size: 13px; font-weight: 600; padding: 6px 0; }
+#wcmore, #wsmore { margin-top: 12px; }
+/* dates checked on the website's booking form */
+.ws-sum { font-size: 14px; font-weight: 600; margin: 0 0 4px; }
+.ws-sum:empty { display: none; }
+.cols-s { grid-template-columns: minmax(190px, 1.4fr) minmax(170px, 1.6fr) minmax(150px, 1.2fr) 150px; }
+@media (max-width: 600px) { .cols-s > * { grid-column: auto; } }
 
 /* ---------- Team ---------- */
 .team-cols { grid-template-columns: minmax(0, 1.6fr) 150px 240px; }
@@ -739,6 +754,11 @@ button.tr:focus-visible { outline: 2px solid var(--ai); outline-offset: -2px; bo
 .sd-steps .lbl small { display: block; font-size: 12px; font-weight: 500; color: var(--muted); }
 .sd-steps .tag { margin-left: auto; font-size: 12px; font-weight: 600; color: var(--muted); }
 .sd-auto { margin: 12px 0 0; font-size: 12px; color: var(--muted); }
+.sd-rooms { list-style: none; margin: 0; padding: 0; max-height: 240px; overflow-y: auto; border: 1px solid var(--rule); border-radius: 10px; }
+.sd-rooms li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 8px 12px; }
+.sd-rooms li + li { border-top: 1px solid var(--rule); }
+.sd-rooms .r { font-weight: 600; min-width: 0; }
+.sd-rooms .r small { display: block; font-size: 12px; font-weight: 500; color: var(--muted); }
 .sd-actions { display: flex; flex-direction: column; gap: 10px; }
 .sd-actions .btn { width: 100%; height: 48px; text-decoration: none; }
 .sd-actions .foot-note { padding: 0; }
