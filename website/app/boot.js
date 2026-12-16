@@ -10,8 +10,9 @@
   'use strict';
   var root = document.documentElement, signed = false;
 
-  // Installed as an app (the Android app in mobile/, or "Add to Home Screen"): tabs along the bottom instead of the Menu button, and
-  // the service worker from the start, so a phone with no network says so in Alejo's words rather than the browser's.
+  // On a phone-width screen the dashboard has tabs along the bottom instead of the Menu button (app.css shows them up to 820px wide).
+  // Installed as an app (the Android app in mobile/, or "Add to Home Screen") it also registers the service worker from the start, so a
+  // phone with no network says so in Alejo's words rather than the browser's.
   var tabs = function () {
     var menu = document.getElementById('menuBtn');
     if (!menu) return;                                              // the sign-in page has no menu
@@ -44,15 +45,21 @@
     new MutationObserver(copy).observe(from, { childList: true, characterData: true, subtree: true, attributes: true });
     copy();
   };
-  if ((window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true) {
+  var standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  // The app on a phone or tablet: everyone stays signed in there until they sign out (live.js). An app installed on a computer, which may
+  // be the shared front-desk one, keeps the website's rule.
+  window.AlejoPhoneApp = !!standalone && (/Android|iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+  if (window.AlejoPhoneApp) root.classList.add('phone-app');
+  if (standalone) {
     root.classList.add('as-app');
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/app/sw.js', { scope: '/app/' }).catch(noWorker);
-    document.addEventListener('DOMContentLoaded', tabs);
   }
+  document.addEventListener('DOMContentLoaded', tabs);             // does nothing on the sign-in page
   function noWorker() { /* private mode or no network: the app works without it */ }
   try { localStorage.removeItem('alejo_auth'); } catch (e) { /* private mode */ }              // the old, never-expiring copy of the sign-in
-  // the sign-in ends when the tab or browser closes, except for an owner who chose "Keep me signed in" (alejo_keep, live.js)
-  try { signed = !!(sessionStorage.getItem('alejo_auth') || localStorage.getItem('alejo_keep')); } catch (e) { /* private mode: treat as signed out */ }
+  // the sign-in ends when the tab or browser closes, except for an owner who chose "Keep me signed in" (alejo_keep) and for everyone
+  // in the phone app (alejo_app); see live.js
+  try { signed = !!(sessionStorage.getItem('alejo_auth') || localStorage.getItem('alejo_keep') || (window.AlejoPhoneApp && localStorage.getItem('alejo_app'))); } catch (e) { /* private mode: treat as signed out */ }
   var noop = function () {};
   // Signed out: no dashboard page is shown, not even the sample hotel. Straight to the sign-in page.
   if (!signed && !/\/login(\.html)?$/.test(location.pathname)) { root.style.visibility = 'hidden'; location.replace('/app/login.html'); }

@@ -7,11 +7,12 @@ const SRC = fs.readFileSync(path.join(__dirname, '..', 'website', 'app', 'live.j
 const A = '11111111-1111-4111-8111-111111111111', B = '22222222-2222-4222-8222-222222222222';
 const jwt = (email, mustChange = false) => 'x.' + Buffer.from(JSON.stringify({ email, user_metadata: { must_change_password: !!mustChange } })).toString('base64url') + '.y';
 
-async function boot({ hotels, stored, email = 'owner@test.invalid', staffRows, admin = false, page = 'overview', mustChange = false, putFails = false }) {
-  const calls = [], appended = [], store = { alejo_auth: JSON.stringify({ access: jwt(email, mustChange), refresh: 'r', exp: Date.now() + 3600e3 }) };
+const session = (email, mustChange) => JSON.stringify({ access: jwt(email, mustChange), refresh: 'r', exp: Date.now() + 3600e3 });
+async function boot({ hotels, stored, email = 'owner@test.invalid', staffRows, admin = false, page = 'overview', mustChange = false, putFails = false, phoneApp = false, saved = {}, closed = false }) {
+  const calls = [], appended = [], store = closed ? {} : { alejo_auth: session(email, mustChange) };          // closed: the tab or app was shut, so session storage is empty
   const slot = { children: [], append(e) { this.children.push(e); } };
   const mk = () => ({ children: [], dataset: {}, style: {}, _l: {}, setAttribute() {}, append(...e) { this.children.push(...e); }, addEventListener(t, f) { (this._l[t] = this._l[t] || []).push(f); },
-    replaceChildren() {}, showModal() { this.opened = true; }, close() { this.opened = false; }, remove() { this.removed = true; }, focus() {} });
+    replaceChildren() {}, before() {}, showModal() { this.opened = true; }, close() { this.opened = false; }, remove() { this.removed = true; }, focus() {} });
   const link = (href) => ({ href, getAttribute: () => href, removed: false, remove() { this.removed = true; } });
   const anchors = ['/app/index.html', '/app/inbox.html', '/app/enquiries.html', '/app/ratings.html', '/app/bookings.html', '/app/knowledge.html', '/app/settings.html', '/app/team.html'].map(link);
   const navHead = { removed: false, remove() { this.removed = true; } }, mainEl = { replaced: null, replaceChildren(...n) { this.replaced = n; } };
@@ -33,14 +34,16 @@ async function boot({ hotels, stored, email = 'owner@test.invalid', staffRows, a
   };
   const window = { FD: {}, location: {}, addEventListener() {}, dispatchEvent() {}, supabase: undefined, FD_FACTS: {} };
   const mem = (o) => ({ getItem: (k) => o[k] ?? null, setItem: (k, v) => { o[k] = v; }, removeItem: (k) => { delete o[k]; } });
-  const local = { alejo_auth: 'stale' }; if (stored) local.alejo_hotel = stored;                          // an old never-expiring sign-in must be wiped; the live one is in session storage (store)
+  const local = { alejo_auth: 'stale', ...saved }; if (stored) local.alejo_hotel = stored;                          // an old never-expiring sign-in must be wiped; the live one is in session storage (store)
+  let sentAway; const refused = new Promise((r) => { sentAway = r; });   // a refused account is redirected and the load never finishes
+  if (phoneApp) window.AlejoPhoneApp = true;
   const ctx = { window, document, fetch, localStorage: mem(local), sessionStorage: mem(store),
-    location: { href: '', reload() {}, replace() {} }, setTimeout, clearTimeout, setInterval: () => 0, console, crypto: { randomUUID: () => 'uuid' }, CustomEvent: function () {}, Intl, Date, JSON, Promise, encodeURIComponent, atob: (s) => Buffer.from(s, 'base64').toString(), Object, Array, Set, String, Number, Math, Error, Blob: undefined };
+    location: { href: '', reload() {}, replace() { sentAway(false); } }, setTimeout, clearTimeout, setInterval: () => 0, console, crypto: { randomUUID: () => 'uuid' }, CustomEvent: function () {}, Intl, Date, JSON, Promise, encodeURIComponent, atob: (s) => Buffer.from(s, 'base64').toString(), Object, Array, Set, String, Number, Math, Error, Blob: undefined };
   ctx.window.localStorage = ctx.localStorage;
   vm.createContext(ctx);
   vm.runInContext(SRC, ctx);
   const readyP = ctx.window.AlejoReady;
-  const ready = mustChange ? undefined : await readyP;            // a first sign-in waits for the new password, so the caller drives it
+  const ready = mustChange ? undefined : await Promise.race([readyP, refused]);            // a first sign-in waits for the new password, so the caller drives it
   return { calls, window: ctx.window, ready, readyP, slot, store, local, anchors, navHead, mainEl, appended };
 }
 
@@ -146,7 +149,7 @@ const rows = (calls) => calls.filter((c) => /\/rest\/v1\/(guests|bookings|escala
     for (const role of ['manager', 'owner']) {
       const t = await as(role, 'settings');
       assert.strictEqual(t.window.Alejo.denied, false, role);
-      assert.deepStrictEqual(gone(t), role === 'manager' ? ['team'] : [], role + ': only an owner gets the Team link');
+      assert.deepStrictEqual(gone(t), [], role + ': no link is removed');
       assert(t.window.Alejo.can('manager'), role);
     }
     assert(!(await as('manager', 'overview')).window.Alejo.can('owner'), 'a manager is not an owner');
@@ -161,9 +164,9 @@ const rows = (calls) => calls.filter((c) => /\/rest\/v1\/(guests|bookings|escala
     assert.deepStrictEqual(gone(t), []);
   });
 
-  await ok('the Team page is for owners (and Alejo\'s admin) only: staff and managers get the explanation', async () => {
-    for (const role of ['staff', 'manager']) { const t = await as(role, 'team'); assert.strictEqual(t.window.Alejo.denied, true, role); assert.strictEqual(t.window.Alejo.deniedFor, 'owner'); assert(t.mainEl.replaced, role + ' page replaced'); }
-    for (const role of ['owner']) { const t = await as(role, 'team'); assert.strictEqual(t.window.Alejo.denied, false, role); assert.strictEqual(t.mainEl.replaced, null); }
+  await ok('the Team page is for managers and up: staff get the explanation', async () => {
+    for (const role of ['staff']) { const t = await as(role, 'team'); assert.strictEqual(t.window.Alejo.denied, true, role); assert.strictEqual(t.window.Alejo.deniedFor, 'manager'); assert(t.mainEl.replaced, role + ' page replaced'); }
+    for (const role of ['manager', 'owner']) { const t = await as(role, 'team'); assert.strictEqual(t.window.Alejo.denied, false, role); assert.strictEqual(t.mainEl.replaced, null); }
     const t = await boot({ hotels, staffRows: [], admin: true, email: 'boss@test.invalid', page: 'team' });
     assert.strictEqual(t.window.Alejo.denied, false, 'admin');
   });
@@ -222,6 +225,52 @@ const rows = (calls) => calls.filter((c) => /\/rest\/v1\/(guests|bookings|escala
     const dlg = t.appended[before]; assert.strictEqual(dlg.children[0].children.length, 2, 'heading + Close');
     dlg.children[0].children[1]._l.click[0](); assert.strictEqual(await p, false, 'closing changes nothing');
     assert(t.slot.children.length >= 2, 'the header has Change password and Sign out');
+  });
+
+  const staff = { hotels: [hotels[0]], staffRows: [{ name: 'Tolu', email: 'owner@test.invalid', role: 'staff' }] };
+
+  await ok('PHONE APP: a staff sign-in is kept on the device and survives closing the app', async () => {
+    const t = await boot({ ...staff, phoneApp: true, closed: true });
+    await t.window.Alejo.signIn('tolu@h.com', 'pw', false);
+    assert(t.local.alejo_app && !t.store.alejo_auth, 'kept on the device, not only for this session');
+    const again = await boot({ ...staff, phoneApp: true, closed: true, saved: { alejo_app: t.local.alejo_app } });
+    assert.strictEqual(again.ready, true, 'still signed in after reopening');
+    assert(again.local.alejo_app && !again.local.alejo_keep);
+  });
+
+  await ok('PHONE APP: signing out forgets it', async () => {
+    const t = await boot({ ...staff, phoneApp: true, closed: true, saved: { alejo_app: session('owner@test.invalid') } });
+    await t.window.Alejo.signOut();
+    assert(!('alejo_app' in t.local) && !t.window.Alejo.signedIn());
+  });
+
+  await ok('PHONE APP: a browser on the same phone does not use the app\'s sign-in, and leaves it alone', async () => {
+    const copy = session('owner@test.invalid');
+    const t = await boot({ ...staff, closed: true, saved: { alejo_app: copy } });
+    assert.strictEqual(t.ready, false);
+    assert.strictEqual(t.window.Alejo.signedIn(), false);
+    assert.strictEqual(t.local.alejo_app, copy);
+  });
+
+  await ok('PHONE APP: an owner kept in the browser does not replace the staff member signed in to the app', async () => {
+    const copy = session('owner@test.invalid'), owners = session('boss@test.invalid');
+    const t = await boot({ ...staff, phoneApp: true, closed: true, saved: { alejo_app: copy, alejo_keep: owners } });
+    assert.strictEqual(t.ready, true);
+    assert(t.calls.find((c) => c.url.includes('/rest/v1/staff_users?')).url.includes('email=eq.owner%40test.invalid'), 'signed in as the app\'s own person');
+    assert.strictEqual(t.local.alejo_app, copy);
+    assert.strictEqual(t.local.alejo_keep, owners);
+  });
+
+  await ok('PHONE APP: a removed staff member is signed out', async () => {
+    const t = await boot({ hotels: [], staffRows: [], phoneApp: true, closed: true, saved: { alejo_app: session('owner@test.invalid') } });
+    assert.strictEqual(t.ready, false);
+    assert(!('alejo_app' in t.local));
+  });
+
+  await ok('BROWSER: a staff sign-in still ends with the tab', async () => {
+    const t = await boot({ ...staff, closed: true });
+    await t.window.Alejo.signIn('tolu@h.com', 'pw', false);
+    assert(t.store.alejo_auth && !t.local.alejo_app && !t.local.alejo_keep);
   });
 
   console.log(`\n${n} dashboard scope tests passed`);

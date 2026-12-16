@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Alejo</string>
+    <string name="file_provider">app.alejo.staff.files</string>
+</resources>

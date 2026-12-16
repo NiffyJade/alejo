@@ -18,22 +18,33 @@
   // The sign-in lives in this tab's session storage, so closing the tab or the browser signs the person out; reloading and moving between
   // dashboard pages keep it. The one exception: an OWNER who ticks "Keep me signed in" on the sign-in page has it kept in local storage
   // (KEEP) until they sign out. (An older version kept everyone's under KEY in local storage: that copy is deleted.)
-  const KEEP = 'alejo_keep', WANT = 'alejo_keep_wanted';
+  // The installed app on a phone or tablet (window.AlejoPhoneApp, set by boot.js) keeps EVERYONE's until they sign out, under APP, which
+  // a browser never reads: on the same phone the website keeps the rule above.
+  const KEEP = 'alejo_keep', WANT = 'alejo_keep_wanted', APP = 'alejo_app';
+  const inApp = !!window.AlejoPhoneApp;
   try { localStorage.removeItem(KEY); } catch (e) { /* private mode */ }
   const read = (s, k) => { try { return JSON.parse(s().getItem(k) || 'null'); } catch (e) { return null; } };
   const tab = () => sessionStorage, device = () => localStorage;
+  const appCopy = () => (inApp ? read(device, APP) : null);
   const store = {
-    get() { return read(tab, KEY) || read(device, KEEP); },
-    set(v) {                                                          // written back where it came from
-      try { if (!read(tab, KEY) && read(device, KEEP)) localStorage.setItem(KEEP, JSON.stringify(v)); else sessionStorage.setItem(KEY, JSON.stringify(v)); } catch (e) { /* private mode */ }
+    get() { return read(tab, KEY) || appCopy() || read(device, KEEP); },
+    set(v) {                                                          // written back where it came from; a new one in the app stays on the device
+      try {
+        if (!read(tab, KEY) && !appCopy() && read(device, KEEP)) localStorage.setItem(KEEP, JSON.stringify(v));
+        else if (inApp) { localStorage.setItem(APP, JSON.stringify(v)); sessionStorage.removeItem(KEY); }
+        else sessionStorage.setItem(KEY, JSON.stringify(v));
+      } catch (e) { /* private mode */ }
     },
-    clear() { try { sessionStorage.removeItem(KEY); sessionStorage.removeItem(WANT); localStorage.removeItem(KEEP); } catch (e) { /* ignore */ } },
+    clear() { try { sessionStorage.removeItem(KEY); sessionStorage.removeItem(WANT); localStorage.removeItem(KEEP); if (inApp) localStorage.removeItem(APP); } catch (e) { /* ignore */ } },
     // once the account's role is known: an owner who asked stays signed in; anyone else is only signed in for this tab
     settle(role, hotels) {
       try {
         const mine = read(tab, KEY), kept = read(device, KEEP);
         if (role === 'owner' && mine && sessionStorage.getItem(WANT)) { localStorage.setItem(KEEP, JSON.stringify(mine)); sessionStorage.removeItem(KEY); }
-        else if (kept && !mine && role !== 'owner' && hotels === 1) { sessionStorage.setItem(KEY, JSON.stringify(kept)); localStorage.removeItem(KEEP); }   // no longer the owner
+        else if (kept && !mine && !appCopy() && role !== 'owner' && hotels === 1) {          // no longer the owner
+          if (inApp) localStorage.setItem(APP, JSON.stringify(kept)); else sessionStorage.setItem(KEY, JSON.stringify(kept));
+          localStorage.removeItem(KEEP);
+        }
         sessionStorage.removeItem(WANT);
       } catch (e) { /* private mode */ }
     },

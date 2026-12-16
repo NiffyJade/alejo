@@ -1,0 +1,50 @@
+// The Alejo staff app: a Trusted Web Activity. It opens the staff dashboard (website/app) full screen in the phone's Chrome engine, so
+// the screens, sign-in and push notifications are the website's own, and a website deploy updates the app without a new install.
+// Build it with: python -I execution/build_android_app.py
+plugins { id 'com.android.application' }
+
+// -PalejoUrl=... points a test build somewhere else (for example a local server)
+def startUrl = (project.findProperty('alejoUrl') ?: 'https://alejo-nine.vercel.app/app/index.html').toString()
+def web = new URI(startUrl)
+def origin = "${web.scheme}://${web.authority}"
+
+def keystore = System.getenv('ALEJO_KEYSTORE')
+
+android {
+    namespace 'app.alejo.staff'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'app.alejo.staff'          // permanent once published on Google Play
+        minSdk 24
+        targetSdk 36
+        versionCode 1                            // raise by one for every upload to Google Play
+        versionName '1.0'
+        resValue 'string', 'start_url', startUrl
+        // tells Android which website the app belongs to; the website answers with /.well-known/assetlinks.json
+        resValue 'string', 'asset_statements', "[{\\\"relation\\\": [\\\"delegate_permission/common.handle_all_urls\\\"], \\\"target\\\": {\\\"namespace\\\": \\\"web\\\", \\\"site\\\": \\\"${origin}\\\"}}]"
+        manifestPlaceholders = [webScheme: web.scheme, webHost: web.host]
+    }
+
+    signingConfigs {
+        if (keystore) {
+            release {
+                storeFile file(keystore)
+                storePassword System.getenv('ALEJO_KEYSTORE_PASSWORD')
+                keyAlias 'alejo'
+                keyPassword System.getenv('ALEJO_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (keystore) signingConfig signingConfigs.release
+        }
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.8.0'
+}

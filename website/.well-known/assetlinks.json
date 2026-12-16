@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.alejo.staff",
+      "sha256_cert_fingerprints": [
+        "4A:97:2D:0E:DB:BF:A2:5E:97:4F:E8:EE:05:59:22:68:13:64:C2:B5:B0:8F:53:83:4A:41:D6:34:60:11:91:E6"
+      ]
+    }
+  }
+]
