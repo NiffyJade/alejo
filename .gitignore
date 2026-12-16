@@ -28,3 +28,12 @@ cloudflare/
 
 # the template with names only is fine to commit
 !.env.example
+
+# Android app: the signing key (back it up elsewhere) and build output
+*.keystore
+*.jks
+mobile/dist/
+mobile/android/.gradle/
+mobile/android/build/
+mobile/android/app/build/
+mobile/android/local.properties

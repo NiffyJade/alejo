@@ -10,6 +10,8 @@ Usage (from the project root):
   python -I execution/hotel_admin.py rooms SLUG FILE.json        (load room types; an existing one keeps its count and on/off switch)
   python -I execution/hotel_admin.py services SLUG FILE.json [--replace]   (load bookable services: event hall, gym, pool; needs sql/025)
   python -I execution/hotel_admin.py facts SLUG FILE.json        (load the hotel's own knowledge entries; same id = refreshed)
+  python -I execution/hotel_admin.py outreach SLUG on|off [--daily=40]   (first Telegram message to brand-new walk-ins from the hotel PC's sender,
+        execution/telegram_sender.py; OFF unless switched on. --daily is the most a day, 40 by default, 200 at most; needs sql/061)
   python -I execution/hotel_admin.py pause|resume SLUG            (switch a hotel off/on: the scheduler and bookings skip a switched-off hotel)
   python -I execution/hotel_admin.py adopt-legacy-secrets SLUG   (the pre-multi-hotel phone/booking secrets from .env become this hotel's)
   python -I execution/hotel_admin.py staff SLUG EMAIL "Name" [owner|manager|staff]   (login + staff row for that hotel)
@@ -187,6 +189,19 @@ def main(a):
               f"on conflict (hotel_id, id) do update set category = excluded.category, question = excluded.question, answer = excluded.answer")
         for r in q(f"select id, category, left(answer, 70) as answer from knowledge_entries where hotel_id = {lit(h['id'])} order by id"):
             print(json.dumps(r, ensure_ascii=False))
+    elif cmd == "outreach":
+        h = hotel(pos[0])
+        if len(pos) < 2 or pos[1] not in ("on", "off"):
+            sys.exit("usage: outreach SLUG on|off [--daily=40]")
+        if pos[1] == "on" and not (h.get("bot_username") or "").strip():
+            sys.exit("this hotel has no bot username yet (use set-bot): the message carries the bot's link")
+        q(f"insert into hotel_settings (hotel_id, key, value) values ({lit(h['id'])}, 'GUEST_OUTREACH', {lit(pos[1])}) on conflict (hotel_id, key) do update set value = excluded.value")
+        if "--daily" in opt:
+            n = int(opt["--daily"])
+            if not 1 <= n <= 200:
+                sys.exit("--daily must be between 1 and 200")
+            q(f"insert into hotel_settings (hotel_id, key, value) values ({lit(h['id'])}, 'GUEST_OUTREACH_DAILY', {lit(str(n))}) on conflict (hotel_id, key) do update set value = excluded.value")
+        print(f"{h['slug']}: first messages to new walk-ins are {pos[1].upper()}")
     elif cmd == "find-chats":
         # which chats has this hotel's bot been added to / spoken to? (id, type and title only; works until the bot's webhook is set)
         h = hotel(pos[0])

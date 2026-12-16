@@ -5,6 +5,7 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/app/manifest.webmanifest">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Sign in · Alejo staff dashboard</title>
 <meta name="robots" content="noindex">
@@ -14,6 +15,7 @@
 <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
 <link href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600,700&f[]=cabinet-grotesk@700,800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/app/app.css">
+<script src="/app/boot.js"></script>
 </head>
 <body data-page="login">
 <a class="skip" href="#main">Skip to content</a>
@@ -25,6 +27,7 @@
     <form id="loginForm" class="login-form" novalidate>
       <div class="f"><label for="em">Email</label><input id="em" name="email" type="email" inputmode="email" autocomplete="username" spellcheck="false" required></div>
       <div class="f"><label for="pw">Password</label><input id="pw" name="password" type="password" autocomplete="current-password" required></div>
+      <label class="check keep"><input id="keep" name="keep" type="checkbox"><span>Keep me signed in <small>Owner accounts only. Use it on your own phone or computer.</small></span></label>
       <p class="login-err" id="loginErr" role="alert"></p>
       <button class="btn" id="loginBtn" type="submit">Sign in</button>
     </form>
@@ -38,7 +41,8 @@
   const qs = new URLSearchParams(location.search);
   if (qs.get('expired')) err.textContent = 'Your session ended. Please sign in again.';
   else if (qs.get('why')) err.textContent = qs.get('why').slice(0, 160);
-  if (window.Alejo && window.Alejo.signedIn()) location.replace('/app/index.html');
+  const next = /^\/app\/[a-z-]+(\.html)?$/.test(qs.get('next') || '') ? qs.get('next') : '/app/index.html';
+  if (window.Alejo && window.Alejo.signedIn()) location.replace(next);
   if (window.Alejo) window.Alejo.revealable(document.getElementById('pw'));
   document.getElementById('loginForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -46,7 +50,10 @@
     const email = document.getElementById('em').value.trim(), password = document.getElementById('pw').value;
     if (!email || !password) { err.textContent = 'Enter your email and password.'; return; }
     btn.disabled = true; btn.textContent = 'Signing in…'; err.textContent = '';
-    try { await window.Alejo.signIn(email, password); location.href = '/app/index.html'; }
+    // ask to allow notifications from this tap (browsers only allow asking from one); an unanswered question never holds up sign-in
+    const ask = 'Notification' in window && 'PushManager' in window && Notification.permission === 'default'
+      ? Promise.race([Notification.requestPermission(), new Promise((r) => setTimeout(r, 20000))]).catch(() => {}) : null;
+    try { await window.Alejo.signIn(email, password, document.getElementById('keep').checked); await ask; location.href = next; }
     catch (x) { err.textContent = /invalid login/i.test(x.message) ? 'That email and password do not match.' : x.message; btn.disabled = false; btn.textContent = 'Sign in'; }
   });
 })();

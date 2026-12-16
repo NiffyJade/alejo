@@ -24,6 +24,9 @@ Every booking, check-in and check-out ─► `staff_alerts` ─► edge function
 - **Dashboard:** Today, Inbox, Enquiries, Ratings, Bookings, Guests, Calendar, and for the hotel Earnings, Activity, Facts, Settings and Team. It shows sample data until a staff member signs in, then it shows the hotel's real data and updates by itself.
 - **Bookings:** walk-in, phone, website and Telegram bookings, several rooms in one booking (each room may have its own dates), discounts, part payments with undo, cancel and delete, early check-in and early check-out. A booking of several rooms is one line in the list, with **Check in all** and **Check out all** for its rooms. A stay can be recorded up to 7 days late, a guest who has already left can be recorded as checked out, and the check-out day of one room or of every room of a booking can be moved.
 - **Staff alerts:** every new booking, check-in and check-out, from any source, sends one Telegram message to the hotel's own staff group, using the hotel's own bot. The rooms of one booking arrive as one message.
+- **Push notifications:** each staff member can switch them on for their own phone or computer (the dashboard asks at sign-in and switches them on once allowed; the Notifications button changes or stops them) for bookings, guest requests, website chat follow-ups and website payments (sql/062, edge function `push-send`). They are separate from the Telegram staff alerts, and on iPhone the dashboard has to be added to the Home Screen first.
+- **Staying signed in:** staff are signed out when the tab closes, because a front desk computer may be shared. An owner can tick "Keep me signed in" on their own device.
+- **Messages to the guest:** a guest already linked to the hotel's bot gets a confirmation the moment a booking is made (`guest_booked`, sql/060). A brand-new walk-in cannot be reached by a bot, so an optional sender (`execution/telegram_sender.py`, sql/061) runs on the hotel's own PC, signed in as a normal Telegram account the hotel chooses, and sends one first message by phone number with the bot's link; the guest taps Start and the bot takes over. It is off unless switched on for a hotel (`hotel_admin.py outreach SLUG on`), sends only slowly, by day, up to a daily cap, never twice to one number, and stops for good when a guest replies STOP. It reaches the database only through the `guest-outreach` function with a shared key.
 - **Several hotels:** every table carries a `hotel_id` and row-level security keeps each hotel's data apart. A platform admin can switch between hotels; a hotel's staff see only their own.
 - **Hosting:** the site and dashboard are static files on Vercel. Everything else runs in Supabase and n8n. For real use, plan for paid tiers: Vercel's free Hobby plan is for non-commercial use only, and Supabase's free plan has no automatic backups (`execution/backup_db.py` takes a manual one).
 
@@ -32,8 +35,8 @@ Every booking, check-in and check-out ─► `staff_alerts` ─► edge function
 | Folder | What is in it |
 |---|---|
 | `website/` | The marketing site (`index.html`, `site.css`, `site.js`), the website chat widget (`widget.js`) and the staff dashboard (`app/`), plain HTML, CSS and JavaScript with no build step |
-| `sql/` | Database schema, policies and functions, run in numbered order (`001` to `059` so far). Every change to stays and money is a database function that checks who is calling |
-| `supabase/functions/` | Edge functions: `demo-request`, `staff-reply`, `staff-typing`, `staff-copilot`, `staff-team`, `staff-alerts`, `telegram-proxy`, `web-guest`, `flutterwave-webhook` |
+| `sql/` | Database schema, policies and functions, run in numbered order (`001` to `062` so far). Every change to stays and money is a database function that checks who is calling |
+| `supabase/functions/` | Edge functions: `demo-request`, `staff-reply`, `staff-typing`, `staff-copilot`, `staff-team`, `staff-alerts`, `guest-outreach`, `push-send`, `telegram-proxy`, `web-guest`, `flutterwave-webhook` |
 | `execution/` | Scripts: build and update the n8n workflows, run SQL and deploy functions, build and deploy the site, back up the database, add a hotel, end-to-end test helper. The `test_*` files are the tests (see Tests) |
 | `knowledge/` | The 70-answer Nigerian hotel knowledge base that gets loaded into the database. Each hotel's own facts are kept local and are not committed |
 | `E2E_TEST_CHECKLIST.md` | A step-by-step manual test of the whole product |
@@ -58,7 +61,7 @@ Each database change has a dry-run test that always rolls back, so nothing is ap
 python -I -X utf8 execution/dry_run_sql.py sql/059_change_checkout_all.sql execution/test_change_checkout_all.sql
 ```
 
-It prints `PASS: ALL OK` when every check holds. The pure parts of the edge functions and of the dashboard are plain JavaScript and run in Node, for example `node execution/test_web_guest.js` and `node execution/test_staff_alerts.js`. To change the database for real, run the migration with `supabase_admin.run_sql` after its dry run passes.
+It prints `PASS: ALL OK` when every check holds. The pure parts of the edge functions and of the dashboard are plain JavaScript and run in Node, for example `node execution/test_web_guest.js` and `node execution/test_staff_alerts.js`. The sender's tests run with `python execution/test_telegram_sender.py` (needs `pip install telethon`). To change the database for real, run the migration with `supabase_admin.run_sql` after its dry run passes.
 
 ## Secrets
 

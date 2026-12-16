@@ -95,19 +95,42 @@ function autoClosed(items) {
   return [`🕛 ${plural(items.length, "stay was", "stays were")} closed automatically`, "Their check-out day had passed and nobody checked them out:", ...list, ...more].join("\n").slice(0, 3500);
 }
 
+// The guest's own confirmation (sql/060): said to the guest in the hotel's voice, never any money or internal detail.
+const firstName = (n) => { const w = clean(n, 60).split(" ")[0] || ""; return w ? w[0].toUpperCase() + w.slice(1) : ""; };
+function guestMessage(items) {
+  const first = items[0], b = first.booking, hotel = clean(first.row.hotel_name, 60) || "the hotel", name = firstName(b.guest);
+  const hello = name ? `${name}, ` : "";
+  const here = b.status === "checked_in";
+  const today = localDay(first.row.at, first.row.tz);
+  const lines = [here ? `Welcome to ${hotel}, ${name || "dear guest"}! You are checked in. ✅` : `Hello ${hello}your booking at ${hotel} is confirmed. ✅`, ""];
+  lines.push(roomsLine(items) + (items.length > 1 ? ` (${plural(items.length, "room", "rooms")})` : ""));
+  const ranges = [...new Set(items.map((i) => i.booking.check_in + "|" + i.booking.check_out))];
+  if (ranges.length === 1) {
+    lines.push(here ? `Check-out: ${day(b.check_out)} (${plural(nightsBetween(b.check_in, b.check_out), "night", "nights")})` : `Check-in: ${day(b.check_in)}`);
+    if (!here) lines.push(`Check-out: ${day(b.check_out)} (${plural(nightsBetween(b.check_in, b.check_out), "night", "nights")})`);
+  } else {
+    lines.push(...items.map((i) => `• ${roomOf(i.booking)}: ${stayDates(i.booking)}`));
+  }
+  lines.push("");
+  if (here) lines.push("If you need anything during your stay, just message me here.");
+  else if (today && String(b.check_in).slice(0, 10) <= today) lines.push("We look forward to seeing you. If you need anything, just message me here.");
+  else lines.push("I will send you a reminder the day before you arrive. If you need anything before then, just message me here.");
+  return lines.join("\n").slice(0, 3500);
+}
+
 // rows = what claim_staff_alerts() returned. Returns the messages to send and the lines whose booking no longer exists.
 function compose(rows) {
   const dropped = [], bundles = new Map();
   for (const row of rows || []) {
     if (!row || !row.booking) { if (row) dropped.push(row.id); continue; }
+    if (row.kind === "guest_booked" && !row.booking.guest_chat) { dropped.push(row.id); continue; }   // not on Telegram (any more): nothing to send
     const key = row.kind === "auto_closed" ? `${row.hotel_id}|auto` : `${row.hotel_id}|${row.kind}|${row.booking.group_id || row.booking_id}`;
     if (!bundles.has(key)) bundles.set(key, { hotel_id: row.hotel_id, kind: row.kind, items: [] });
     bundles.get(key).items.push({ row, booking: row.booking });
   }
-  const messages = [...bundles.values()].map((x) => ({
-    hotel_id: x.hotel_id, ids: x.items.map((i) => i.row.id),
-    text: x.kind === "auto_closed" ? autoClosed(x.items) : oneMessage(x.kind, x.items),
-  }));
+  const messages = [...bundles.values()].map((x) => x.kind === "guest_booked"
+    ? { hotel_id: x.hotel_id, ids: x.items.map((i) => i.row.id), to: Number(x.items[0].booking.guest_chat), text: guestMessage(x.items) }   // to the guest's own chat
+    : { hotel_id: x.hotel_id, ids: x.items.map((i) => i.row.id), text: x.kind === "auto_closed" ? autoClosed(x.items) : oneMessage(x.kind, x.items) });
   messages.sort((a, b) => Math.min(...a.ids) - Math.min(...b.ids));
   return { messages, dropped };
 }
@@ -139,13 +162,15 @@ Deno.serve(async () => {
   let sent = 0, failed = 0;
   for (const m of messages) {
     const t = await targetOf(m.hotel_id);
-    if (!t.chat || !t.token) { await report(m.ids, true, "this hotel has no staff group or bot"); continue; }
+    const chat = m.to || t.chat;                             // a guest message goes to the guest; everything else to the staff group
+    if (!chat || !t.token) { await report(m.ids, true, m.to ? "this hotel has no bot" : "this hotel has no staff group or bot"); continue; }
     try {
       const r = await fetch(`https://api.telegram.org/bot${t.token}/sendMessage`, {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ chat_id: t.chat, text: m.text, disable_web_page_preview: true }), signal: AbortSignal.timeout(8000),
+        body: JSON.stringify({ chat_id: chat, text: m.text, disable_web_page_preview: true }), signal: AbortSignal.timeout(8000),
       });
       if (r.ok) { sent += 1; await report(m.ids, true, null); }
+      else if (m.to && (r.status === 400 || r.status === 403)) { await report(m.ids, true, "the guest cannot be messaged (Telegram answered " + r.status + ")"); }   // blocked the bot: never retry
       else { failed += 1; await report(m.ids, false, "Telegram answered " + r.status); }
     } catch {                                                // never log the address: it holds the bot token
       failed += 1; await report(m.ids, false, "could not reach Telegram");

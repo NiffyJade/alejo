@@ -95,5 +95,29 @@ eq('every message fits in Telegram', compose(autos).messages.every((m) => m.text
 eq('nothing in, nothing out', compose([]), { messages: [], dropped: [] });
 eq('rubbish in', compose(null), { messages: [], dropped: [] });
 
+// ---- the guest's own confirmation (sql/060): goes to the guest's chat, with no money and nothing internal
+const grow = (booking, o = {}) => ({ ...row('guest_booked', { guest: 'chidera ozomma', guest_chat: 555111, ...booking }), hotel_name: 'Dee Rocket Hotel', at: o.at || '2026-12-14T10:00:00Z' });
+{
+  const m = compose([grow({ check_in: '2026-12-16', check_out: '2026-12-18' })]).messages[0];
+  eq('guest message goes to the guest\'s own chat', [m.to, m.hotel_id], [555111, 'h1']);
+  eq('guest message, arriving later', m.text,
+    ['Hello Chidera, your booking at Dee Rocket Hotel is confirmed. ✅', '', 'Standard Room', 'Check-in: Wed 16 Dec', 'Check-out: Fri 18 Dec (2 nights)', '',
+     'I will send you a reminder the day before you arrive. If you need anything before then, just message me here.'].join('\n'));
+  eq('guest message never shows money or the staff', /₦|Paid|Balance|Entered|Total/.test(m.text), false);
+}
+eq('arriving today: no "day before" promise', compose([grow({ check_in: '2026-12-15', check_out: '2026-12-17' }, { at: '2026-12-15T09:00:00Z' })]).messages[0].text.split('\n').pop(),
+  'We look forward to seeing you. If you need anything, just message me here.');
+eq('checked in at once: a welcome with the check-out day', compose([grow({ status: 'checked_in' }, { at: '2026-12-15T09:00:00Z' })]).messages[0].text,
+  ['Welcome to Dee Rocket Hotel, Chidera! You are checked in. ✅', '', 'Standard Room', 'Check-out: Thu 17 Dec (2 nights)', '', 'If you need anything during your stay, just message me here.'].join('\n'));
+{
+  const rooms = [1, 2, 3].map((i) => grow({ group_id: 'g9', room_type: i === 3 ? 'Studio' : 'Standard Room' }));
+  const r = compose(rooms);
+  eq('three rooms of one booking: ONE message to the guest', [r.messages.length, r.messages[0].text.includes('2 × Standard Room, Studio (3 rooms)')], [1, true]);
+}
+eq('two guests of one hotel get two separate messages', compose([grow({ guest_chat: 1, group_id: 'a' }), grow({ guest_chat: 2, group_id: 'b' })]).messages.map((m) => m.to), [1, 2]);
+eq('a guest no longer on Telegram is dropped, not sent', (() => { const r = compose([grow({ guest_chat: null })]); return [r.messages.length, r.dropped.length]; })(), [0, 1]);
+eq('staff and guest messages for one booking stay separate', (() => { const r = compose([row('booked', {}, { booking_id: 'same', by: 'T' }), { ...grow({}), booking_id: 'same' }]); return r.messages.map((m) => !!m.to); })(), [false, true]);
+eq('a long guest message still fits', compose([grow({ guest: 'x'.repeat(500) })]).messages[0].text.length <= 3500, true);
+
 console.log(`\n${pass}/${pass + fail} passed`);
 process.exit(fail ? 1 : 0);

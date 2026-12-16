@@ -16,12 +16,27 @@
 
   /* ---------- session ---------- */
   // The sign-in lives in this tab's session storage, so closing the tab or the browser signs the person out; reloading and moving between
-  // dashboard pages keep it. (Older versions kept it in local storage, which never expires: that copy is deleted, so nobody stays signed in on it.)
+  // dashboard pages keep it. The one exception: an OWNER who ticks "Keep me signed in" on the sign-in page has it kept in local storage
+  // (KEEP) until they sign out. (An older version kept everyone's under KEY in local storage: that copy is deleted.)
+  const KEEP = 'alejo_keep', WANT = 'alejo_keep_wanted';
   try { localStorage.removeItem(KEY); } catch (e) { /* private mode */ }
+  const read = (s, k) => { try { return JSON.parse(s().getItem(k) || 'null'); } catch (e) { return null; } };
+  const tab = () => sessionStorage, device = () => localStorage;
   const store = {
-    get() { try { return JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch (e) { return null; } },
-    set(v) { try { sessionStorage.setItem(KEY, JSON.stringify(v)); } catch (e) { /* private mode */ } },
-    clear() { try { sessionStorage.removeItem(KEY); } catch (e) { /* ignore */ } },
+    get() { return read(tab, KEY) || read(device, KEEP); },
+    set(v) {                                                          // written back where it came from
+      try { if (!read(tab, KEY) && read(device, KEEP)) localStorage.setItem(KEEP, JSON.stringify(v)); else sessionStorage.setItem(KEY, JSON.stringify(v)); } catch (e) { /* private mode */ }
+    },
+    clear() { try { sessionStorage.removeItem(KEY); sessionStorage.removeItem(WANT); localStorage.removeItem(KEEP); } catch (e) { /* ignore */ } },
+    // once the account's role is known: an owner who asked stays signed in; anyone else is only signed in for this tab
+    settle(role, hotels) {
+      try {
+        const mine = read(tab, KEY), kept = read(device, KEEP);
+        if (role === 'owner' && mine && sessionStorage.getItem(WANT)) { localStorage.setItem(KEEP, JSON.stringify(mine)); sessionStorage.removeItem(KEY); }
+        else if (kept && !mine && role !== 'owner' && hotels === 1) { sessionStorage.setItem(KEY, JSON.stringify(kept)); localStorage.removeItem(KEEP); }   // no longer the owner
+        sessionStorage.removeItem(WANT);
+      } catch (e) { /* private mode */ }
+    },
   };
   // Could trying again help? No network, a dropped connection, or the server having a bad moment: yes. A refusal (wrong password,
   // not on the staff list, no permission): no.
@@ -357,8 +372,23 @@
     live: false, me: null, denied: false, revealable,
     can: (min) => !!Alejo.me && (RANK[Alejo.me.role] || 0) >= (RANK[min] || 99),
     signedIn: () => !!store.get(),
-    async signIn(email, password) { store.set(await authCall('password', { email, password })); },
-    signOut() { store.clear(); location.href = '/app/index.html'; },
+    async signIn(email, password, keep) {
+      const a = await authCall('password', { email, password });
+      store.clear(); store.set(a);
+      try { if (keep) sessionStorage.setItem(WANT, '1'); } catch (e) { /* private mode */ }
+    },
+    async signOut() {
+      // this device stops getting this person's notifications; never let that hold up signing out
+      try { if (window.AlejoPush) await Promise.race([window.AlejoPush.forget(), new Promise((r) => setTimeout(r, 3000))]); } catch (e) { /* offline */ }
+      store.clear(); location.href = '/app/index.html';
+    },
+    push: {                                                          // push notifications for this device (sql/062, push.js)
+      save: (sub, kinds, device) => rest('rpc/push_save', { method: 'POST', body: JSON.stringify({ p_hotel: HOTEL.id, p_endpoint: sub.endpoint, p_p256dh: sub.keys.p256dh, p_auth: sub.keys.auth, p_kinds: kinds, p_device: device }) }),
+      get: (endpoint) => rest('rpc/push_get', { method: 'POST', body: JSON.stringify({ p_hotel: HOTEL.id, p_endpoint: endpoint }) }),
+      test: (endpoint) => rest('rpc/push_test', { method: 'POST', body: JSON.stringify({ p_hotel: HOTEL.id, p_endpoint: endpoint }) }),
+      off: (endpoint) => rest('rpc/push_forget', { method: 'POST', body: JSON.stringify({ p_endpoint: endpoint, p_hotel: HOTEL.id }) }),
+      forget: (endpoint) => rest('rpc/push_forget', { method: 'POST', body: JSON.stringify({ p_endpoint: endpoint }) }),
+    },
     async reply(escId, answer, learn) {
       const t = await token();
       const r = await fetch(SB + '/functions/v1/staff-reply', { method: 'POST', headers: { apikey: ANON, authorization: 'Bearer ' + t, 'content-type': 'application/json' }, body: JSON.stringify({ escalation_id: escId, answer, learn: !!learn }) });
@@ -567,6 +597,10 @@
         slot.append(pick);
       }
       const pw = document.createElement('button'); pw.type = 'button'; pw.className = 'web-link'; pw.textContent = 'Change password'; pw.addEventListener('click', () => { passwordDialog(false); });
+      if (window.AlejoPush) {
+        const nb = document.createElement('button'); nb.type = 'button'; nb.className = 'web-link'; nb.textContent = 'Notifications'; nb.addEventListener('click', () => window.AlejoPush.open());
+        slot.append(nb);
+      }
       slot.append(pw);
       const b = document.createElement('button'); b.type = 'button'; b.className = 'web-link'; b.textContent = 'Sign out'; b.addEventListener('click', Alejo.signOut);
       slot.append(b);
@@ -588,6 +622,7 @@
       await chooseHotel();
       const [rows, me] = await Promise.all([fetchRows(), loadMe()]);
       Alejo.me = me;
+      store.settle(me.role, HOTELS.length);
       Alejo.seeEarnings = await seesEarnings();
       const page = document.body && document.body.dataset.page, pageNeed = NEEDS[page];
       Alejo.denied = page === 'earnings' ? !Alejo.seeEarnings : !!pageNeed && !Alejo.can(pageNeed); Alejo.deniedFor = pageNeed;

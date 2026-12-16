@@ -81,6 +81,8 @@ def main():
     (OUT / "favicon-32.png").write_bytes(p32)
     (OUT / "favicon.ico").write_bytes(ico(p32))
     (OUT / "apple-touch-icon.png").write_bytes(png(180, False))
+    (OUT / "app" / "icon-192.png").write_bytes(png(192, False))    # the installed dashboard and its notifications
+    (OUT / "app" / "icon-512.png").write_bytes(png(512, False))
     for f in ("favicon.svg", "favicon-32.png", "favicon.ico", "apple-touch-icon.png"):
         print(f, (OUT / f).stat().st_size, "bytes")
 

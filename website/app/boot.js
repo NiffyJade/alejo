@@ -1,4 +1,4 @@
-/* Alejo dashboard: the loading state. Loaded in <head> on every dashboard page (not the login page).
+/* Alejo dashboard: the loading state. Loaded in <head> on every dashboard page. The sign-in page loads it too, only for the installed-app part.
    Signed out, it sends the visitor to the sign-in page (the page is hidden meanwhile, so no sample hotel flashes). Signed in, it marks the page as booting before anything is
    painted, so the sample names, counts and figures written into the page are never shown to a real hotel. Each block marked
    data-skel="kind:count" gets a grey outline of its real layout (cards, rows, a chart, a month) that breathes until the hotel's
@@ -9,8 +9,50 @@
 (function () {
   'use strict';
   var root = document.documentElement, signed = false;
+
+  // Installed as an app (the Android app in mobile/, or "Add to Home Screen"): tabs along the bottom instead of the Menu button, and
+  // the service worker from the start, so a phone with no network says so in Alejo's words rather than the browser's.
+  var tabs = function () {
+    var menu = document.getElementById('menuBtn');
+    if (!menu) return;                                              // the sign-in page has no menu
+    var icon = function (d) { return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + d + '"/></svg>'; };
+    var bar = document.createElement('nav');
+    bar.className = 'tabbar';
+    bar.setAttribute('aria-label', 'Main');
+    var here = location.pathname.replace(/^\/app\/?/, '').replace(/\.html$/, '') || 'index', found = false;
+    [['index', 'Today', 'M4 11l8-7 8 7v9h-5v-6H9v6H4z'],
+      ['inbox', 'Inbox', 'M4 5h16v11H9l-5 4z'],
+      ['bookings', 'Bookings', 'M3 18V6M3 14h18v4M7 11h.01M11 14v-4h7a3 3 0 0 1 3 3v1'],
+      ['calendar', 'Calendar', 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4']].forEach(function (t) {
+      var a = document.createElement('a');
+      a.href = '/app/' + t[0] + '.html';
+      a.innerHTML = icon(t[2]) + '<span>' + t[1] + '</span>';
+      if (here === t[0]) { a.setAttribute('aria-current', 'page'); found = true; }
+      if (t[0] === 'inbox') a.insertAdjacentHTML('beforeend', '<i class="tab-n" hidden></i>');
+      bar.append(a);
+    });
+    var more = document.createElement('button');
+    more.type = 'button';
+    more.innerHTML = icon('M4 7h16M4 12h16M4 17h16') + '<span>More</span>';
+    if (!found) more.className = 'on';
+    more.addEventListener('click', function () { menu.click(); });   // the side menu, with every other page and sign out
+    bar.append(more);
+    document.body.append(bar);
+    var from = document.getElementById('needCount'), to = bar.querySelector('.tab-n');
+    if (!from) return;
+    var copy = function () { var n = Number(from.textContent.trim()); to.textContent = n || ''; to.hidden = from.hidden || !n; };
+    new MutationObserver(copy).observe(from, { childList: true, characterData: true, subtree: true, attributes: true });
+    copy();
+  };
+  if ((window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true) {
+    root.classList.add('as-app');
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/app/sw.js', { scope: '/app/' }).catch(noWorker);
+    document.addEventListener('DOMContentLoaded', tabs);
+  }
+  function noWorker() { /* private mode or no network: the app works without it */ }
   try { localStorage.removeItem('alejo_auth'); } catch (e) { /* private mode */ }              // the old, never-expiring copy of the sign-in
-  try { signed = !!sessionStorage.getItem('alejo_auth'); } catch (e) { /* private mode: treat as signed out */ }   // the sign-in ends when the tab or browser closes
+  // the sign-in ends when the tab or browser closes, except for an owner who chose "Keep me signed in" (alejo_keep, live.js)
+  try { signed = !!(sessionStorage.getItem('alejo_auth') || localStorage.getItem('alejo_keep')); } catch (e) { /* private mode: treat as signed out */ }
   var noop = function () {};
   // Signed out: no dashboard page is shown, not even the sample hotel. Straight to the sign-in page.
   if (!signed && !/\/login(\.html)?$/.test(location.pathname)) { root.style.visibility = 'hidden'; location.replace('/app/login.html'); }
