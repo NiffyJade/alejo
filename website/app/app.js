@@ -179,50 +179,105 @@
   };
   /* ---------- ASK ALEJO: quick answers computed here from the data on screen, free questions go to the copilot (signed in only) ---------- */
   const setupAsk = () => {
-    const form = $('#askForm'); if (!form) return;
-    const input = $('#askQ'), out = $('#askOut'), go = $('#askGo'), note = $('#askNote');
+    if (document.getElementById('cpBox')) return;
     const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-    const show = (lines, cls) => { out.hidden = false; out.className = 'answer' + (cls ? ' ' + cls : ''); out.replaceChildren(...lines.map((l) => h('p', { class: /:$/.test(l) ? 'a-h' : '', text: l }))); };
-    const person = (b) => `${b.guest}, ${b.type} ${b.room}, ${b.linked === false && b.stage === 0 ? 'not on Telegram yet' : FD.STAGE_WORD[b.stage].toLowerCase()}`;
-    const itemLine = (c) => `• ${c.guest}, ${SERVICE(c) ? KIND_WORD(c).toLowerCase() : 'question'}, ${c.ago}${late(c) ? ', late' : ''}${SERVICE(c) ? ', ' + (c.owner ? 'owner ' + c.owner : 'nobody has taken it') + chasedWord(c) : ''}`;
+    // names as people write them ("mr.raji bolanle") are shown tidily, and a guest with several rooms is ONE line, not one line a room
+    const nice = (n) => String(n || 'Guest').trim().replace(/\b(mr|mrs|ms|dr|prof|engr|chief)\.(?=\S)/gi, '$1. ').replace(/(^|[\s.'-])(\p{L})/gu, (m, a, c) => a + c.toUpperCase());
+    const noRoom = (b) => !b.room || b.room === 'not assigned';
+    const roomsOf = (list) => {
+      if (list.length === 1) { const b = list[0]; return noRoom(b) ? b.type : `${b.type} ${b.room}`; }
+      const by = new Map(); list.forEach((b) => by.set(b.type, (by.get(b.type) || 0) + 1));
+      return [...by].map(([t, n]) => (n > 1 ? n + ' × ' : '') + t).join(', ');
+    };
+    const wordOf = (b) => (b.linked === false && b.stage === 0 ? 'not on Telegram yet' : FD.STAGE_WORD[b.stage].toLowerCase());
+    const statusOf2 = (list) => { const c = new Map(); list.forEach((b) => c.set(wordOf(b), (c.get(wordOf(b)) || 0) + 1)); return c.size === 1 ? [...c.keys()][0] : [...c].map(([w, n]) => `${n} ${w}`).join(', '); };
+    const people = (rows, max = 12) => {
+      const g = new Map(); rows.forEach((b) => { const k = String(b.guest || '').trim().toLowerCase(); (g.get(k) || g.set(k, []).get(k)).push(b); });
+      const lines = [...g.values()].slice(0, max).map((l) => `• ${nice(l[0].guest)} · ${l.length > 1 ? plural(l.length, 'room', 'rooms') + ': ' : ''}${roomsOf(l)} · ${statusOf2(l)}`);
+      if (g.size > max) lines.push(`+ ${g.size - max} more guests. Open Bookings to see everyone.`);
+      return { lines, guests: g.size };
+    };
+    const itemLine = (c) => `• ${nice(c.guest)} · ${SERVICE(c) ? KIND_WORD(c).toLowerCase() : 'question'} · ${c.ago}${late(c) ? ' · late' : ''}${SERVICE(c) ? ' · ' + (c.owner ? 'owner ' + c.owner : 'nobody has taken it') + chasedWord(c).replace(/^, /, ' · ') : ''}`;
+    const names = (rows) => { const g = new Map(); rows.forEach((b) => { const k = String(b.guest || '').trim().toLowerCase(); g.set(k, [...(g.get(k) || []), b]); }); return [...g.values()].map((l) => nice(l[0].guest) + (l.length > 1 ? ` (${l.length} rooms)` : '')); };
     const urgent = () => needs().sort((a, b) => (a.kind === 'emergency' ? 0 : SERVICE(a) ? 1 : 2) - (b.kind === 'emergency' ? 0 : SERVICE(b) ? 1 : 2) || waitMins(b) - waitMins(a));
     const nextDay = () => new Date((FD.day(FD.NOW.date) + 1) * 86400000).toISOString().slice(0, 10);
     const A = {
       arrivals: () => {
-        const t = FD.bookings.filter((b) => b.in === FD.NOW.date && b.stage < 4), n = FD.bookings.filter((b) => b.in === nextDay());
-        return [`Arriving today (${t.length}):`, ...(t.length ? t.map((b) => '• ' + person(b)) : ['Nobody arrives today.']), `Arriving tomorrow (${n.length}):`, ...(n.length ? n.map((b) => '• ' + person(b)) : ['Nobody arrives tomorrow.'])];
+        const t = people(FD.bookings.filter((b) => b.in === FD.NOW.date && b.stage < 4)), n = people(FD.bookings.filter((b) => b.in === nextDay()), 8);
+        return [`## Arriving today · ${plural(t.guests, 'guest', 'guests')}`, ...(t.guests ? t.lines : ['Nobody arrives today.']), `## Arriving tomorrow · ${plural(n.guests, 'guest', 'guests')}`, ...(n.guests ? n.lines : ['Nobody arrives tomorrow.'])];
       },
-      pending: () => { const l = urgent(); return [`Waiting on staff (${l.length}):`, ...(l.length ? l.map(itemLine) : ['Nothing is waiting. Alejo has it.'])]; },
+      pending: () => { const l = urgent(); return [`## Waiting on staff · ${l.length}`, ...(l.length ? l.map(itemLine) : ['Nothing is waiting. Alejo has it.'])]; },
       handover: () => {
         const l = urgent(), t = FD.bookings.filter((b) => b.in === FD.NOW.date && b.stage < 4), out2 = FD.bookings.filter((b) => b.out === FD.NOW.date && b.stage < 4), inh = FD.bookings.filter((b) => b.stage >= 2 && b.stage < 4);
         const wk = FD.conversations.filter((c) => !c.last || Date.now() - new Date(c.last).getTime() < 7 * 864e5), asked = wk.filter((c) => c.msgs.some((m) => m.r === 'guest')), done = asked.filter((c) => statusOf(c) !== 'needs').length;
         const svc = wk.filter(SERVICE), onTime = svc.filter((c) => c.resolvedIn > 0 && c.resolvedIn <= TARGET(c)).length, scored = onTime + svc.filter((c) => c.resolvedIn > TARGET(c)).length + svc.filter(late).length;
         const ghost = FD.bookings.filter((b) => b.linked === false && b.stage < 2 && FD.day(b.in) - FD.day(FD.NOW.date) <= 2 && FD.day(b.in) >= FD.day(FD.NOW.date));
-        return [`Shift handover, ${FD.NOW.label}`,
-          `Still open (${l.length}):`, ...(l.length ? l.map(itemLine) : ['Nothing. Every guest question is settled.']),
-          'At the desk:', `• In house: ${inh.length}. Arriving today: ${t.length}${t.length ? ' (' + t.map((b) => b.guest).join(', ') + ')' : ''}. Leaving today: ${out2.length}${out2.length ? ' (' + out2.map((b) => b.guest).join(', ') + ')' : ''}.`,
-          ...(ghost.length ? [`• ${plural(ghost.length, 'guest arrives', 'guests arrive')} within 2 days without Telegram: ${ghost.map((b) => b.guest).join(', ')}. They get no reminders until they share their number with the bot.`] : []),
-          'This week:', `• ${done} of ${asked.length} guest questions settled${scored ? '; ' + onTime + ' of ' + scored + ' requests handled within target' : ''}.`];
+        const inRooms = new Set(inh.map((b) => b.id)).size;
+        return [`## Shift handover · ${FD.NOW.label}`,
+          `## Still open · ${l.length}`, ...(l.length ? l.map(itemLine) : ['Nothing. Every guest question is settled.']),
+          '## At the desk',
+          `• In house · ${plural(inRooms, 'room', 'rooms')}`,
+          `• Arriving today · ${plural(names(t).length, 'guest', 'guests')}${t.length ? ': ' + names(t).join(', ') : ''}`,
+          `• Leaving today · ${plural(names(out2).length, 'guest', 'guests')}${out2.length ? ': ' + names(out2).join(', ') : ''}`,
+          ...(ghost.length ? [`• Not on Telegram yet · ${names(ghost).join(', ')} arrive${ghost.length === 1 ? 's' : ''} within 2 days and get no reminders until they share their number with the bot`] : []),
+          '## This week',
+          `• Guest questions settled · ${done} of ${asked.length}`,
+          ...(scored ? [`• Requests handled within target · ${onTime} of ${scored}`] : [])];
       },
     };
     const CHIPS = [['arrivals', 'Who arrives today?'], ['pending', 'What is pending?'], ['handover', 'Shift handover']];
-    const run = (key) => show(A[key]());
-    $('#askChips').replaceChildren(...CHIPS.map(([k, label]) => h('button', { class: 'achip', type: 'button', onclick: () => { input.value = label; run(k); } }, label)));
-    note.textContent = LIVE ? 'Quick answers come from your screen; anything else is answered by the assistant from your live records.' : 'Sample data. Sign in to ask anything in your own words.';
+    if (LIVE) CHIPS.push(['rooms', 'How many rooms are free?']);
     const route = (q) => { if (q.split(/\s+/).length > 7) return null; const s = q.toLowerCase(); return /handover|hand over|summar|shift|tonight/.test(s) ? 'handover' : /arriv|check.?in|coming today/.test(s) ? 'arrivals' : /pending|open|waiting|late|overdue|owner|outstanding/.test(s) ? 'pending' : null; };
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const q = input.value.trim(); if (!q) { input.focus(); return; }
+
+    /* ---- the widget: a button bottom right that opens a small chat, on every page ---- */
+    const KEYS = 'alejo_copilot_' + (((LIVE && window.Alejo.hotel && window.Alejo.hotel()) || {}).id || '');
+    const store = { get: () => { try { return JSON.parse(sessionStorage.getItem(KEYS)) || []; } catch (e) { return []; } }, set: (v) => { try { sessionStorage.setItem(KEYS, JSON.stringify(v.slice(-30))); } catch (e) { /* private mode */ } } };
+    let history = store.get(), busy = false;
+    const log = h('div', { class: 'cp-log', role: 'log', 'aria-live': 'polite' });
+    const input = h('input', { type: 'text', maxlength: '300', autocomplete: 'off', placeholder: LIVE ? 'Ask about rooms, guests, arrivals…' : 'Try a quick question', 'aria-label': 'Ask Alejo a question' });
+    const send = h('button', { class: 'cp-send', type: 'submit', text: 'Ask' });
+    const form = h('form', { class: 'cp-bar' }, input, send);
+    const close = h('button', { class: 'cp-x', type: 'button', 'aria-label': 'Close Ask Alejo', text: '×' });
+    const chips = h('div', { class: 'cp-chips', role: 'group', 'aria-label': 'Quick questions' });
+    const box = h('div', { class: 'cp-box', id: 'cpBox', role: 'dialog', 'aria-label': 'Ask Alejo', hidden: true },
+      h('div', { class: 'cp-head' }, h('div', {}, h('b', { text: 'Ask Alejo' }), h('small', { text: LIVE ? 'Answers from your hotel\'s live records' : 'Sample data. Sign in to ask anything.' })), close),
+      log, chips, form);
+    const opener = h('button', { class: 'cp-open', type: 'button', 'aria-expanded': 'false', 'aria-controls': 'cpBox' }, h('i'), 'Ask Alejo');
+    document.body.append(opener, box);
+    const down = () => { log.scrollTop = log.scrollHeight; };
+    // a line is a heading ("## Title"), an item ("• Name · detail · detail": the first part is bold, the rest sits under it) or plain text
+    const row = (l) => {
+      if (l.startsWith('## ')) return h('p', { class: 'a-h', text: l.slice(3) });
+      if (/^[•\-] /.test(l)) { const [first, ...rest] = l.slice(2).split(' · '); return h('div', { class: 'cp-li' }, h('b', { text: first }), rest.length ? h('small', { text: rest.join(' · ') }) : null); }
+      return h('p', { class: /:$/.test(l) ? 'a-h' : '', text: l });
+    };
+    const bubble = (who, lines) => { const m = h('div', { class: 'cp-m ' + (who === 'user' ? 'cp-u' : 'cp-a') }, lines.map(row)); log.append(m); down(); return m; };
+    const say = (who, lines) => { bubble(who, lines); history.push({ who, lines }); store.set(history); };
+    const greet = LIVE ? ['Hello. Ask me about today\'s arrivals, what is pending, how many rooms are free, or anything in your records.'] : ['This is sample data. Try a quick question below. Signed in, you can ask anything about your own guests.'];
+    const redraw = () => { log.replaceChildren(); bubble('assistant', greet); history.forEach((m) => bubble(m.who, m.lines)); };
+    const open = (on) => { box.hidden = !on; opener.hidden = on; opener.setAttribute('aria-expanded', String(on)); if (on) { down(); input.focus(); } else opener.focus(); };
+    opener.addEventListener('click', () => open(true));
+    close.addEventListener('click', () => open(false));
+    box.addEventListener('keydown', (e) => { if (e.key === 'Escape') open(false); });
+    const ask = async (q) => {
+      if (busy) return;
+      say('user', [q]);
       const key = route(q);
-      if (key) { run(key); return; }
-      if (!LIVE) { show(['In the sample, try one of the quick questions above. Signed in, you can ask anything about your guests, arrivals and open items.'], 'wait'); return; }
-      go.disabled = true; show(['Looking at your records…'], 'wait');
-      try { show(String(await window.Alejo.ask(q)).split('\n').filter(Boolean)); } catch (err) { show([err.message]); } finally { go.disabled = false; }
-    });
+      if (key) { say('assistant', A[key]()); return; }
+      if (!LIVE) { say('assistant', ['In the sample, try one of the quick questions. Signed in, you can ask anything about your guests, arrivals and open items.']); return; }
+      busy = true; send.disabled = true;
+      const wait = bubble('assistant', ['Looking at your records…']); wait.classList.add('cp-wait');
+      try { const text = String(await window.Alejo.ask(q)).split('\n').filter(Boolean); wait.remove(); say('assistant', text.length ? text : ['I could not find an answer.']); }
+      catch (err) { wait.remove(); say('assistant', [err.message || 'The assistant could not answer just now. Try again.']); }
+      finally { busy = false; send.disabled = false; input.focus(); }
+    };
+    chips.replaceChildren(...CHIPS.map(([k, label]) => h('button', { class: 'achip', type: 'button', text: label, onclick: () => { open(true); k === 'rooms' ? ask(label) : (say('user', [label]), say('assistant', A[k]())); } })));
+    form.addEventListener('submit', (e) => { e.preventDefault(); const q = input.value.trim(); if (!q) { input.focus(); return; } input.value = ''; ask(q); });
+    redraw();
   };
+  setupAsk();
 
   if (page === 'overview') {
-    setupAsk();
     renderOverview(); onData(renderOverview);
     let lastN = innerWidth < 600 ? 6 : innerWidth < 1000 ? 8 : 10;
     addEventListener('resize', () => { const n = innerWidth < 600 ? 6 : innerWidth < 1000 ? 8 : 10; if (n !== lastN) { lastN = n; renderOverview(); } });
@@ -302,7 +357,7 @@
       const composer = h('div', { class: 'composer' }, ta,
         h('div', { class: 'row2' }, st === 'needs' && !c.fact && canTeach ? h('label', { class: 'check', for: 'keep' }, keep, LIVE ? 'Save as an answer for future guests' : 'Save my answer to Facts') : h('span', { class: 'sub', text: '' }), sendBtn));
       if (LIVE && !c.escId) { ta.disabled = true; ta.value = ''; ta.placeholder = c.phone && st === 'needs' ? 'Phone caller: call ' + c.phone + ' back, then press Resolve.' : 'Nothing is waiting for a reply here.'; sendBtn.disabled = true; }
-      pane.replaceChildren(head, need, h('div', { class: 'thread', id: 'thread', tabindex: '0', 'aria-label': 'Conversation' }, bubbles), composer);
+      pane.replaceChildren(...[head, need, h('div', { class: 'thread', id: 'thread', tabindex: '0', 'aria-label': 'Conversation' }, bubbles), composer].filter(Boolean));
       const th = $('#thread'); th.scrollTop = th.scrollHeight;
     };
     const STEP_NOTE = (b, i) => (i === b.stage ? b.note : '');
@@ -453,27 +508,47 @@
       tabsEl.replaceChildren(...labelsNow().map(([id, l]) => h('button', { class: 'tab' + (id === 'overdue' ? ' od' : ''), role: 'tab', type: 'button', 'aria-selected': String(tab === id), onclick: () => { tab = id; remember('tab', id); paintSum(); paint(); } }, l, h('span', { class: 'n', text: String(sets[id].length) }))));
       let list = sets[tab].filter((b) => !q || (b.guest + ' ' + b.room + ' ' + b.ref).toLowerCase().includes(q));
       const key = sortEl.value;
-      const rank = (b) => (isOverdue(b) ? -1 : b.stage >= 4 ? 3 : b.in === today ? 0 : b.stage >= 2 ? 1 : 2);   // today's arrivals, then in house, then coming up, then done
-      list = [...list].sort((a, b) => key === 'name' ? a.guest.localeCompare(b.guest) : key === 'total' ? b.total - a.total : key === 'in' ? a.in.localeCompare(b.in) || a.guest.localeCompare(b.guest) : rank(a) - rank(b) || a.in.localeCompare(b.in));
+      const late = (b) => isOverdue(b);
+      list = [...list].sort(key === 'name' ? (a, b) => a.guest.localeCompare(b.guest) : key === 'total' ? (a, b) => b.total - a.total
+        : key === 'in' ? (a, b) => a.in.localeCompare(b.in) || a.guest.localeCompare(b.guest) : key === 'new' ? ST.newest : ST.todayFirst(today, late));
       const rows = fold(list);
       curRows = rows;
       meta.innerHTML = '';
       meta.append(h('b', { text: String(rows.length) }), rows.length === list.length ? ` stay${list.length === 1 ? '' : 's'}, ` : ` booking${rows.length === 1 ? '' : 's'} (${plural(list.length, 'room', 'rooms')}), `, h('b', { text: FD.naira(list.reduce((s, b) => s + b.total, 0)) }));
       const cur = rowOf(sel);
       sel = ST.keepSelection(rows.map((r) => r.b.id), cur ? cur.b.id : sel);
-      body.replaceChildren(...(rows.length ? rows.map((row) => {
+      const bookedOn = (b) => (!b.bookedDay ? '' : b.bookedDay === today ? `booked ${b.bookedAt}` : `booked ${FD.fmtDay(b.bookedDay)}`);
+      const lineOf = (row) => {
         const b = row.b, rs = row.rooms, n = rs.length, whole = keyOf(b) ? ST.group(b, B).length : 1;
         const m = ST.money(rs), uniform = n === 1 || sameState(rs), st = uniform ? statusOf(b) : { cls: 'warn', word: 'Mixed' }, dates = sameDates(rs), span = spanOf(rs);
-        const pay = payInfo(n > 1 ? Object.assign({}, b, { total: m.total, paid: m.paid }) : b);
-        const rooms = n > 1 ? `${n < whole ? n + ' of ' + whole : n} rooms` : whole > 1 ? `1 of ${whole} rooms` : '';
-        const sub = 'display:block;color:var(--muted);font-size:13px';
+        const total = n > 1 ? m.total : b.total, pay = payInfo(n > 1 ? Object.assign({}, b, { total: m.total, paid: m.paid }) : b);
+        const [word, ...how] = pay[1].replace('Paid in full', 'Paid').split(' · ');
+        const owing = pay[0] === 'part' ? `${FD.naira(Math.max(0, m.total - m.paid))} left` : word;
+        const kinds = new Set(rs.map((x) => x.type)).size;
+        const roomMain = n > 1 ? `${n < whole ? n + ' of ' + whole : n} rooms` : b.type;
+        const roomSub = n > 1 ? (kinds > 1 ? `${kinds} room types` : rs[0].type) : b.room === 'not assigned' ? 'No room yet' : `Room ${b.room}`;
+        const fresh = LIVE && b.created && Date.now() - Date.parse(b.created) < 2 * 3600000;
+        const about = [b.src, n === 1 && whole > 1 ? `1 of ${whole} rooms` : '', bookedOn(b)].filter(Boolean).join(' · ');
         return h('button', { class: 'tr cols-b' + (b.id === sel ? ' on' : ''), type: 'button', 'data-sid': b.id, 'aria-pressed': String(b.id === sel), onclick: () => select(b.id, { reveal: true }) },
-          h('div', { class: 'id' }, disc(b.guest, b.hue), h('div', {}, h('b', { text: b.guest }), h('small', { text: b.ref + ' · ' + b.src + (rooms ? ' · ' + rooms : '') + (b.linked === false ? ' · no code' : '') }))),
-          h('div', {}, n > 1 ? `${n} rooms` : `${b.type}`, h('small', { class: 'sub', style: sub, title: n > 1 ? typesOf(rs) : '', text: n > 1 ? (new Set(rs.map((x) => x.type)).size > 1 ? `${new Set(rs.map((x) => x.type)).size} room types` : rs[0].type) : 'Room ' + b.room })),
-          h('div', {}, n > 1 && !dates ? `${FD.fmtDay(span.from)} to ${FD.fmtDay(span.to)}` : `${FD.fmtDay(b.in)} to ${FD.fmtDay(b.out)}`, h('small', { style: sub, text: n > 1 && !dates ? 'dates differ by room' : `${b.nights} night${b.nights > 1 ? 's' : ''}` })),
-          h('div', { class: 'jr', title: n > 1 ? wordsOf(rs) : b.note }, h('span', { class: 'pill ' + st.cls, text: st.word }), uniform ? h('span', { class: 'bars', 'aria-hidden': 'true' }, FD.STAGES.map((s, i) => h('i', { class: i < b.stage ? 'done' : i === b.stage ? 'cur' : '' }))) : null),
-          h('div', { class: 'num' }, FD.naira(n > 1 ? m.total : b.total), LIVE && pay[1] ? h('small', { class: 'paid ' + pay[0], text: pay[1] }) : null));
-      }) : [h('p', { class: 'foot-note', text: 'No stays match. Try another tab or clear the search.' })]));
+          h('div', { class: 'id' }, disc(b.guest, b.hue), h('div', {}, h('b', {}, b.guest, fresh ? h('em', { class: 'bk-new', text: 'New' }) : null), h('small', { text: about }))),
+          h('div', { class: 'bk-room', title: n > 1 ? typesOf(rs) : '' }, h('span', { text: roomMain }), h('small', { text: roomSub })),
+          h('div', { class: 'bk-when' }, h('span', { text: n > 1 && !dates ? `${FD.fmtDay(span.from)} – ${FD.fmtDay(span.to)}` : `${FD.fmtDay(b.in)} – ${FD.fmtDay(b.out)}` }),
+            h('small', {}, n > 1 && !dates ? 'dates differ' : `${b.nights} night${b.nights > 1 ? 's' : ''}`, h('span', { class: 'bk-inroom', text: ' · ' + (n > 1 ? roomMain : `${b.type}${b.room === 'not assigned' ? '' : ' ' + b.room}`) }))),
+          h('div', { class: 'bk-st', title: n > 1 ? wordsOf(rs) : b.note }, h('span', { class: 'pill ' + st.cls, text: st.word === 'Checkout overdue' ? 'Overdue' : st.word })),
+          h('div', { class: 'num' }, h('b', { text: FD.naira(total) }), LIVE && owing ? h('small', { class: 'paid ' + pay[0] }, owing, pay[0] !== 'part' && how.length ? h('span', { class: 'bk-how', text: ' · ' + how.join(' · ') }) : null) : null));
+      };
+      // headed sections when the order means something: where each stay stands today, or when it was booked
+      const headOf = (row) => {
+        if (key === 'prio') { const id = ST.shelf(row.b, today, late(row.b)); return ST.SHELVES.find((x) => x[0] === id)[1]; }
+        if (key === 'new') { const d = row.b.bookedDay; return !d ? '' : d === today ? 'Booked today' : Date.parse(today) - Date.parse(d) === 86400000 ? 'Booked yesterday' : 'Booked earlier'; }
+        return '';
+      };
+      const groups = [];
+      rows.forEach((row) => { const head = headOf(row), last = groups[groups.length - 1]; if (last && last.head === head) last.rows.push(row); else groups.push({ head, rows: [row] }); });
+      body.replaceChildren(...(rows.length ? groups.map((g) => h('div', { class: 'bk-group' },
+        g.head ? h('h2', { class: 'bk-shelf' }, g.head, h('span', { text: String(g.rows.length) })) : null,
+        h('div', { class: 'bk-card' }, g.rows.map(lineOf))))
+        : [h('p', { class: 'foot-note', text: 'No stays match. Try another tab or clear the search.' })]));
       showDetail(rowOf(sel));
     };
     // a room of a booking can be opened on its own (its own room number, its own check-out), and the panel has a way back
@@ -491,7 +566,8 @@
     });
     qEl.addEventListener('input', () => { q = qEl.value.trim().toLowerCase(); paint(); });
     if (gq) gq.addEventListener('input', () => { q = gq.value.trim().toLowerCase(); qEl.value = gq.value; paint(); });
-    sortEl.addEventListener('change', paint);
+    if (['new', 'in', 'name', 'total'].includes(params.get('sort'))) sortEl.value = params.get('sort');
+    sortEl.addEventListener('change', () => { remember('sort', sortEl.value); paint(); });
     $('#bexport').addEventListener('click', () => {
       const rows = [['Guest', 'Reference', 'Room', 'Check-in', 'Check-out', 'Nights', 'Source', 'Stage', 'Total (NGN)'].concat(LIVE ? ['Paid (NGN)', 'Paid by', 'Chose on website', 'Website reference'] : []), ...sets[tab].map((b) => [b.guest, b.ref, b.type + ' ' + b.room, b.in, b.out, b.nights, b.src, FD.STAGE_WORD[b.stage], b.total].concat(LIVE ? [b.paid || 0, ST.paidWith(b), (ST.website(b) || {}).name || '', b.webRef || ''] : []))];
       const csv = rows.map((r) => r.map((v) => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\n');

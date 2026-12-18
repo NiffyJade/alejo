@@ -16,7 +16,7 @@ const day = (iso) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
   return m ? `${DAYS[new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay()]} ${+m[3]} ${MONTHS[+m[2] - 1]}` : "";
 };
-const HEADS = { booked: "New booking", checked_in: "Checked in", checked_out: "Checked out" };
+const HEADS = { booked: "New booking", checked_in: "Checked in", checked_out: "Checked out", overdue: "⏰ Past checkout time" };
 const SOURCE = { "walk-in": "Walk-in", phone: "Phone", "booking.com": "Booking.com", online: "Website", telegram: "Telegram" };
 
 // the rooms of one booking: "Standard Room, room 204" or "3 rooms"
@@ -25,7 +25,8 @@ const rooms = (items) => items.length > 1 ? `${items.length} rooms`
 
 function bookingNote(sub, items) {
   const b = items[0].booking, src = sub === "booked" && SOURCE[b.source];
-  const when = sub === "booked" ? `${day(b.check_in)} to ${day(b.check_out)}` : sub === "checked_in" ? `until ${day(b.check_out)}` : "";
+  const when = sub === "booked" ? `${day(b.check_in)} to ${day(b.check_out)}` : sub === "checked_in" ? `until ${day(b.check_out)}`
+    : sub === "overdue" ? "still checked in" : "";
   return {
     title: HEADS[sub] + (src ? ` · ${src}` : ""),
     body: [clean(b.guest, 60) || "A guest", rooms(items), when].filter(Boolean).join(" · "),

@@ -25,7 +25,7 @@
   };
 
   const KINDS = [
-    ['booking', 'Bookings', 'New bookings, check-ins and check-outs.'],
+    ['booking', 'Bookings', 'New bookings, check-ins, check-outs and guests past checkout time.'],
     ['request', 'Guest requests', 'Requests, complaints, emergencies and questions that need a person.'],
     ['chat', 'Website chat', 'A visitor asks for a callback. Managers also hear about questions the chat could not answer.'],
     ['payment', 'Payments', 'A website payment arrives, or money arrives with no booking.'],

@@ -177,7 +177,7 @@
     $('#h-chart').textContent = `${word}, by ${grain === 'day' ? (metric === 'rooms' ? 'night' : 'day') : grain}`;
     $('#erChartHint').textContent = focus ? `The last 14 days, with ${E.longDay(focus)} marked.` : grain === 'day' ? '' : `Each bar is one ${grain}${buckets.some((b) => b.partial) ? '; a bar cut by the period\'s edge holds only the days inside it' : ''}.`;
 
-    const W = Math.max(280, box.clientWidth), H = W < 520 ? 200 : 240, L = W < 520 ? 44 : 56, R = 8, T = 10, B = 26;
+    const W = Math.max(220, box.clientWidth), H = W < 520 ? 200 : 240, L = W < 520 ? 44 : 56, R = 8, T = 10, B = 26;
     const pw = W - L - R, ph = H - T - B, n = buckets.length;
     const max = Math.max(0, ...buckets.map((b) => b[key])), ticks = E.niceTicks(max), top = ticks[ticks.length - 1];
     const y = (v) => T + ph - (Math.max(0, v) / top) * ph;

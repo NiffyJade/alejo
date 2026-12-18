@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Check in · front desk</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#e9ecf2">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://api.fontshare.com">
+<link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
+<link href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600,700&f[]=cabinet-grotesk@700,800&display=swap" rel="stylesheet">
+<style>
+  :root { --ink: #14172b; --muted: #4d5468; --frame: #e9ecf2; --sheet: #fff; --raised: #f4f5f9; --edge: #c9cedb; --lime: #d6f26c; --bad: #b3261e;
+    --font: "General Sans", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; --display: "Cabinet Grotesk", var(--font); }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--frame); color: var(--ink); font: 400 16px/1.45 var(--font); -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; }
+  [hidden] { display: none !important; }
+  .wrap { max-width: 560px; margin: 0 auto; padding: 12px 8px calc(24px + env(safe-area-inset-bottom)); }
+  header { display: flex; align-items: center; gap: 10px; padding: 4px 12px 12px; }
+  header svg { width: 32px; height: 32px; flex: none; }
+  header b { display: block; font: 800 22px/1.15 var(--display); letter-spacing: -0.02em; }
+  header span { display: block; color: var(--muted); font-size: 14px; }
+  .card { background: var(--sheet); border-radius: 24px; padding: 20px 16px; margin-bottom: 8px; }
+  h1, h2 { font-family: var(--display); letter-spacing: -0.02em; }
+  h2 { font-size: 19px; margin-bottom: 12px; }
+  .room { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--raised); }
+  .room:first-child { border-top: 0; padding-top: 0; }
+  .room b { display: block; font-weight: 600; }
+  .room small { display: block; color: var(--muted); font-size: 14px; }
+  .step { display: flex; align-items: center; gap: 4px; flex: none; }
+  .step button { width: 44px; height: 44px; border: 0; border-radius: 999px; background: var(--raised); color: var(--ink); font: 700 22px/1 var(--font); cursor: pointer; }
+  .step button:disabled { opacity: 0.35; cursor: default; }
+  .step output { min-width: 30px; text-align: center; font-weight: 700; font-size: 18px; }
+  .full { color: var(--bad); font-weight: 600; font-size: 14px; flex: none; }
+  label.f { display: block; margin-top: 12px; }
+  label.f > span, legend { display: block; font-weight: 600; font-size: 14px; margin-bottom: 4px; }
+  input[type=text], input[type=tel], input[type=date] { width: 100%; height: 48px; padding: 0 16px; border: 1.5px solid var(--edge); border-radius: 14px; background: var(--sheet); color: var(--ink); font: inherit; }
+  input:focus-visible, button:focus-visible, .chips input:focus-visible + span { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+  .dates { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .dates label.f { margin-top: 0; min-width: 0; }
+  .dates small { display: block; color: var(--muted); font-size: 14px; margin-top: 4px; }
+  input[type=date] { min-width: 0; appearance: none; -webkit-appearance: none; text-align: left; }
+  input[type=date]::-webkit-date-and-time-value { text-align: left; }
+  .stay { margin-top: 12px; padding: 10px 14px; border-radius: 14px; background: var(--raised); font-weight: 600; font-size: 15px; }
+  fieldset { border: 0; padding: 0; margin-top: 14px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chips label { position: relative; }
+  .chips input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
+  .chips span { display: inline-flex; align-items: center; height: 44px; padding: 0 18px; border-radius: 999px; background: var(--raised); font-weight: 600; font-size: 15px; }
+  .chips input:checked + span { background: var(--ink); color: #fff; }
+  .foot { position: sticky; bottom: 0; background: var(--ink); color: #fff; border-radius: 24px; padding: 14px 16px calc(14px + env(safe-area-inset-bottom)); }
+  .foot p { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 10px; }
+  .foot p b { font: 800 26px/1.1 var(--display); }
+  .foot p span { color: #c9cde0; font-size: 14px; }
+  .go { display: block; width: 100%; height: 52px; border: 0; border-radius: 999px; background: var(--lime); color: var(--ink); font: 700 17px var(--font); cursor: pointer; }
+  .go:disabled { opacity: 0.6; cursor: default; }
+  .quiet { display: block; width: 100%; height: 48px; margin-top: 8px; border: 1.5px solid var(--edge); border-radius: 999px; background: var(--sheet); color: var(--ink); font: 600 15px var(--font); cursor: pointer; }
+  .err { color: var(--bad); font-weight: 600; margin: 8px 4px; }
+  .note { color: var(--muted); font-size: 13px; padding: 4px 12px 8px; }
+  .done { text-align: center; padding: 32px 20px; }
+  .done .no { display: block; margin: 12px auto; width: 132px; height: 132px; line-height: 132px; border-radius: 999px; background: var(--lime); font: 800 64px/132px var(--display); }
+  .done p { margin-top: 8px; color: var(--muted); }
+  .done .big { color: var(--ink); font-weight: 600; font-size: 18px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17a9 9 0 0 1 18 0z" fill="#14172b"/><rect x="2" y="18.5" width="20" height="2.5" rx="1" fill="#14172b"/><circle cx="12" cy="6.2" r="2" fill="#16a34a"/></svg>
+    <div><b id="hotel">Front desk</b><span>Check in</span></div>
+  </header>
+
+  <div class="card" id="state" role="status">Loading…</div>
+
+  <form id="form" novalidate hidden>
+    <section class="card">
+      <h2>Your stay</h2>
+      <div class="dates">
+        <label class="f"><span>Check in</span><input type="date" id="ci" required><small id="ciDay"></small></label>
+        <label class="f"><span>Check out</span><input type="date" id="co" required><small id="coDay"></small></label>
+      </div>
+      <p class="stay" id="stay" aria-live="polite"></p>
+    </section>
+    <section class="card"><h2>Your room</h2><div id="rooms"></div></section>
+    <section class="card">
+      <h2>Your details</h2>
+      <label class="f"><span>Full name</span><input type="text" id="name" maxlength="80" autocomplete="name" autocapitalize="words" required></label>
+      <label class="f"><span>Phone number</span><input type="tel" id="phone" maxlength="20" autocomplete="tel" inputmode="tel" placeholder="0803 123 4567" required></label>
+      <fieldset><legend>How will you pay?</legend><div class="chips">
+        <label><input type="radio" name="pay" value="cash"><span>Cash</span></label>
+        <label><input type="radio" name="pay" value="transfer"><span>Bank transfer</span></label>
+        <label><input type="radio" name="pay" value="pos"><span>Card (POS)</span></label>
+      </div></fieldset>
+      <label class="f"><span>Anything we should know? (optional)</span><input type="text" id="notes" maxlength="200"></label>
+    </section>
+    <p class="note">The hotel uses these details for your stay. Your room is yours once you have paid at the desk.</p>
+    <p class="err" id="err" role="alert" hidden></p>
+    <div class="foot"><p><span id="what">Choose a room</span><b id="total"></b></p><button class="go" id="send" type="submit">Send to the front desk</button></div>
+  </form>
+
+  <section class="card done" id="done" hidden>
+    <h1 id="doneTitle">Sent to the front desk</h1>
+    <span class="no" id="doneNo" aria-label="Your number"></span>
+    <p class="big" id="doneWhat"></p>
+    <p id="doneHint">Please go to the desk with this number to pay and collect your key.</p>
+    <button class="quiet" type="button" id="edit">Change my details</button>
+    <button class="quiet" type="button" id="again">Another guest</button>
+    <p id="countdown" hidden></p>
+  </section>
+</div>
+<script src="/desk.js"></script>
+</body>
+</html>

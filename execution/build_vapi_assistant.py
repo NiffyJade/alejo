@@ -13,16 +13,17 @@ success score and an outcome label for every call), so each real call can be jud
 The original test assistant and the baseline are never changed. Re-running updates v2 in place (matched by name).
 Vapi's API sits behind Cloudflare and rejects Python's user agent, so every call goes through curl.
 
-    python -I -X utf8 execution/build_vapi_assistant.py [v2|v3|v4|v5] --dry-run     # show what would be sent
-    python -I -X utf8 execution/build_vapi_assistant.py [v2|v3|v4|v5]               # create / update that assistant
+    python -I -X utf8 execution/build_vapi_assistant.py [v2|v3|v4|v5|v6] --dry-run     # show what would be sent
+    python -I -X utf8 execution/build_vapi_assistant.py [v2|v3|v4|v5|v6]               # create / update that assistant
 """
 import json, subprocess, sys, pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 BASE_NAME = "Hotel Receptionist (Nigeria test)"
-V3, V5 = "v3" in sys.argv, "v5" in sys.argv
-V4 = "v4" in sys.argv or V5          # v5 = v4's settings under a new name: the Vapi dashboard's Talk button kept sending a stale saved copy of v4's prompt, a new assistant has none
-NAME = ("Hotel Receptionist (Nigeria v3 names)" if V3 else "Receptionist (Nigeria v5 Scribe)" if V5 else "Hotel Receptionist (Nigeria v4 Scribe)" if V4
+V3, V5, V6 = "v3" in sys.argv, "v5" in sys.argv, "v6" in sys.argv
+V4 = "v4" in sys.argv or V5 or V6          # v5 = v4's settings under a new name: the Vapi dashboard's Talk button kept sending a stale saved copy of v4's prompt, a new assistant has none
+# v6 = v5 with a different language model: on 2026-12-18 the first v5 call heard the name correctly (Scribe) but Claude Sonnet 4.5 wrote it back as "Oluwasean" and booked it that way
+NAME = ("Hotel Receptionist (Nigeria v3 names)" if V3 else "Receptionist (Nigeria v6 GPT-4.1)" if V6 else "Receptionist (Nigeria v5 Scribe)" if V5 else "Hotel Receptionist (Nigeria v4 Scribe)" if V4
         else "Hotel Receptionist (Nigeria v2)")
 PROMPT = "vapi_prompt_nigeria_v3.txt" if (V3 or V4) else "vapi_prompt_nigeria_v2.txt"     # v3 and v4 share the "say the name back, spell only if corrected" prompt
 KEY = next((l.split("=", 1)[1].strip().strip('"') for l in (ROOT / ".env").read_text(encoding="utf-8").splitlines() if l.startswith("VAPI_API_KEY=")), "")
@@ -98,6 +99,8 @@ def main():
         prompt += "\n\nCOMMON NIGERIAN NAMES (correct spellings, to match what you hear against): " + names_for_prompt() + "."
         cfg["model"]["temperature"] = 0.1                                          # a name must be repeated exactly, not reworded
     cfg["model"]["messages"] = [{"role": "system", "content": prompt}]
+    if V6:
+        cfg["model"]["provider"], cfg["model"]["model"] = "openai", "gpt-4.1"
     if V4:
         top = [l.strip() for l in (ROOT / "execution" / "nigerian_names_top50.txt").read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#")]
         assert len(top) <= 50 and all(len(t) <= 20 for t in top), "Scribe takes at most 50 terms of 20 characters"

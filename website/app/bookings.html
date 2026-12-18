@@ -40,8 +40,12 @@
 <main class="sheet" id="main">
   <div class="title-row">
     <div><h1>Bookings</h1><p class="sub">Every stay, from booking to thank-you.</p></div>
-    <div class="actions"><button class="btn" type="button" id="bnew" hidden>New booking</button><button class="btn line" type="button" id="bexport"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg>Export CSV</button></div>
+    <div class="actions"><button class="btn" type="button" id="bnew" hidden>New booking</button><button class="btn line" type="button" id="bdesk" hidden>Desk form</button><button class="btn line" type="button" id="bexport"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg>Export CSV</button></div>
   </div>
+  <section class="desk-q" id="deskQ" aria-labelledby="h-desk" hidden>
+    <div class="blocks-h"><div><h2 id="h-desk">Waiting at the desk <i class="cnt" id="deskCount"></i></h2><p id="deskEmpty">Nobody is waiting. Guests who fill in the desk form appear here.</p></div></div>
+    <ul class="desk-list" id="deskList"></ul>
+  </section>
   <section class="verify verify-bar" aria-labelledby="h-verify">
     <div class="vtext"><h2 id="h-verify">Verify a guest</h2><p>Ask for their private stay code before handing over a key, charging a room or sharing booking details.</p></div>
     <form class="vform" id="vform" autocomplete="off"><label class="sr" for="vcode">6-digit stay code</label><input class="field" id="vcode" inputmode="numeric" maxlength="9" placeholder="6-digit stay code" spellcheck="false" autocomplete="off"><button class="btn" type="submit">Verify</button></form>
@@ -54,7 +58,7 @@
       <div class="tabs pin-target" role="tablist" id="btabs" data-skel="pills:4" aria-label="Views"></div>
       <div class="toolbar">
         <label class="sr" for="bq">Search stays</label><input class="field" id="bq" type="search" placeholder="Guest, room or reference" autocomplete="off" spellcheck="false">
-        <div class="meta"><span id="bmeta"></span><label class="sr" for="bsort">Sort by</label><select id="bsort" name="sort"><option value="prio">Sort: today first</option><option value="in">Sort: check-in</option><option value="name">Sort: name</option><option value="total">Sort: total</option></select></div>
+        <div class="meta"><span id="bmeta"></span><label class="sr" for="bsort">Sort by</label><select id="bsort" name="sort"><option value="prio">Sort: today first</option><option value="new">Sort: newest booking</option><option value="in">Sort: check-in</option><option value="name">Sort: name</option><option value="total">Sort: total</option></select></div>
       </div>
       </div>
       <div class="tbl" aria-label="Stays">
@@ -94,5 +98,7 @@
 <script src="/app/service-core.js"></script>
 <script src="/app/app.js"></script>
 <script src="/app/manage.js"></script>
+<script src="/app/qrcode.js"></script>
+<script src="/app/desk-queue.js"></script>
 </body>
 </html>

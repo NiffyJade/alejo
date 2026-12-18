@@ -22,6 +22,14 @@ test("check-in and check-out are separate and worded for it", () => {
   const { notes } = compose([ev(1, { sub: "checked_in", booking: one }), ev(2, { sub: "checked_out", booking: one, booking_id: "b1" })]);
   assert.deepStrictEqual(notes.map((x) => x.payload.body), ["Big Company · Studio, room 204 · until Fri 18 Dec", "Big Company · Studio, room 204"]);
 });
+test("a guest past checkout time", () => {
+  const one = b({ group_id: null, room_number: "204" });
+  const { notes } = compose([ev(1, { sub: "overdue", booking: one })]);
+  assert.strictEqual(notes[0].payload.title, "⏰ Past checkout time");
+  assert.strictEqual(notes[0].payload.body, "Big Company · Studio, room 204 · still checked in");
+  assert.strictEqual(notes[0].payload.url, "/app/bookings.html");
+  assert.strictEqual(compose([ev(2, { sub: "overdue" }), ev(3, { sub: "overdue" })]).notes[0].payload.body, "Big Company · 2 rooms · still checked in");
+});
 test("a deleted booking is closed without sending", () => {
   const r = compose([ev(1, { booking: null })]);
   assert.deepStrictEqual([r.notes.length, r.dropped], [0, [1]]);

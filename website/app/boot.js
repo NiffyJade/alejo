@@ -47,8 +47,9 @@
   };
   var standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
   // The app on a phone or tablet: everyone stays signed in there until they sign out (live.js). An app installed on a computer, which may
-  // be the shared front-desk one, keeps the website's rule.
-  window.AlejoPhoneApp = !!standalone && (/Android|iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+  // be the shared front-desk one, keeps the website's rule. Phones and tablets are told by touch being the main pointer, not by the
+  // browser's name (large Android tablets call themselves desktop computers); Windows touch terminals count as computers.
+  window.AlejoPhoneApp = !!standalone && !!window.matchMedia && matchMedia('(pointer: coarse)').matches && !/Windows/.test(navigator.userAgent);
   if (window.AlejoPhoneApp) root.classList.add('phone-app');
   if (standalone) {
     root.classList.add('as-app');

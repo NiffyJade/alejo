@@ -152,11 +152,11 @@
       return { id: b.id, ref: b.id.slice(0, 8).toUpperCase(), code: String(b.stay_code || ''), guest: g.name, guestId: g.id, room: b.room_number || 'not assigned', type: b.room_type || 'Room', in: b.check_in, out: b.check_out,
         groupId: b.group_id || '', agreedRate: b.agreed_rate == null ? null : Number(b.agreed_rate),   // rooms booked together, and a fixed price a night (sql/045)
         webPay: b.web_pay || '', webRef: b.web_ref || '', webProof: b.web_proof || '',   // what the hotel's website said about payment (sql/044)
-        created: b.created_at, phone: g.phone || '',src: SRC[b.source] || (g.telegram_chat_id ? 'Telegram' : 'Phone'), source: b.source || '', status: b.status, rating: b.rating || null, roomNo: b.room_number || '',
+        created: b.created_at, bookedAt: b.created_at ? stamp(b.created_at) : '', bookedDay: b.created_at ? dayOf(new Date(b.created_at)) : '', phone: g.phone || '',src: SRC[b.source] || (g.telegram_chat_id ? 'Telegram' : 'Phone'), source: b.source || '', status: b.status, rating: b.rating || null, roomNo: b.room_number || '',
         payments: pays, paid: pays.reduce((s, p) => s + p.amount, 0), stage, note: when[0] + ' ' + stamp(when[1]), linked: !!g.telegram_chat_id, hue: hue(g.name), nights,
         listRate: b.nightly_rate != null ? Number(b.nightly_rate) : (RATES[b.room_type] || 0), discount: Number(b.discount_percent) || 0, discountReason: b.discount_reason || '', discountBy: nameOf(b.discount_by), bookedBy: nameOf(b.created_by),
         rate: b.net_rate != null ? Number(b.net_rate) : b.nightly_rate != null ? Number(b.nightly_rate) : (RATES[b.room_type] || 0),
-        total: nights * (b.net_rate != null ? Number(b.net_rate) : b.nightly_rate != null ? Number(b.nightly_rate) : (RATES[b.room_type] || 0)) };   // the price it was booked at (sql/029); older rows fall back to today's rate
+        total: Math.round(nights * (b.net_rate != null ? Number(b.net_rate) : b.nightly_rate != null ? Number(b.nightly_rate) : (RATES[b.room_type] || 0)) * 100) / 100 };   // the price it was booked at (sql/029); older rows fall back to today's rate
     });
     const byGuest = {};
     bookings.forEach((b) => { if (!byGuest[b.guest] || b.in > byGuest[b.guest].in) byGuest[b.guest] = b; });
@@ -242,6 +242,7 @@
     room_type: () => 'Choose a room type.',
     sold_out: (r) => 'No ' + (r.room_type || '') + ' rooms are free for those dates.',
     room_taken: () => 'That room number is already used by another stay on those dates.',
+    same_type: (r) => 'This stay is already in ' + (r.room_type || 'that room type') + '.',
     amount: () => 'Enter a valid amount.',
     not_today: () => 'A guest can only be checked in now when they arrive today or earlier.',
     too_many: () => 'Choose between 1 and 60 rooms at a time.',
@@ -251,6 +252,7 @@
     done: () => 'This stay is already finished.',
     not_found: () => 'That record no longer exists. Refresh the page.',
     not_booked: () => 'This booking is not waiting to check in.',
+    desk_gone: () => 'Someone else has already dealt with this guest.',
     not_in_house: () => 'This guest is not checked in.',
     closed: () => 'This booking is closed, so its room cannot change.',
     early_no_room: (r) => 'No ' + (r.room_type || '') + ' room is free tonight, so this guest cannot check in before ' + new Date(r.check_in + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) + '. Offer another room type (cancel and rebook) or check them in on their day.',
@@ -283,6 +285,12 @@
     return r;
   };
   const manage = {
+    desk: {                                                        // guests who filled in the desk form and are waiting to pay (sql/063)
+      list: () => call('staff_desk_list', { p_hotel: HOTEL.id }),
+      switch: (on) => call('staff_desk_switch', { p_hotel: HOTEL.id, p_on: !!on }),
+      checkIn: (a) => call('staff_desk_check_in', { p_id: a.id, p_rooms: a.rooms, p_nights: a.nights, p_paid: a.paid || 0, p_method: a.method || null, p_room_number: a.room || null, p_check_in_now: !!a.checkInNow, p_check_in: a.checkIn || null }),
+      remove: (id) => call('staff_desk_remove', { p_id: id }),
+    },
     availability: (ci, co) => rest('rpc/staff_availability', { method: 'POST', body: JSON.stringify({ p_hotel: HOTEL.id, p_check_in: ci, p_check_out: co }) }),
     create: (a) => call('staff_create_booking', { p_hotel: HOTEL.id, p_name: a.name, p_phone: a.phone || null, p_room_type: a.type, p_check_in: a.ci, p_check_out: a.co, p_source: a.source,
       p_room_number: a.room || null, p_check_in_now: !!a.checkInNow, p_paid: a.paid || 0, p_payment_method: a.method || null,
@@ -299,10 +307,22 @@
       return r;
     },
     room: (id, room) => call('staff_set_room', { p_id: id, p_room: room }),
+    // move one room of a stay to another room type: an upgrade, or a move down (sql/066). keepPrice = a free upgrade at the price they pay now.
+    roomType: (id, type, keepPrice) => call('staff_set_room_type', { p_id: id, p_room_type: type, p_keep_price: !!keepPrice, p_room: null }),
     checkout: async (id, day, all) => {
       try { return await call(all ? 'staff_set_checkout_all' : 'staff_set_checkout', { p_id: id, p_check_out: day }); }
       catch (e) {
         if (e.reason === 'dates') e.message = all ? 'That check-out day does not work for every room: it must be after each room\'s check-in day, not before today for a guest who is here, and within 90 nights.' : 'Choose a check-out day after the check-in day (not before today for a guest who is here), within 90 nights.';
+        else if (e.reason === 'done') e.message = 'This stay is finished, so its dates cannot change.';
+        throw e;
+      }
+    },
+    // change the check-in day, the check-out day or both of one room (all = every room of its booking). A day left null stays as it is (sql/065).
+    dates: async (id, checkIn, checkOut, all) => {
+      try { return await call(all ? 'staff_set_dates_all' : 'staff_set_dates', { p_id: id, p_check_in: checkIn || null, p_check_out: checkOut || null }); }
+      catch (e) {
+        if (e.reason === 'dates') e.message = all ? 'Those days do not work for every room: check-out must be after check-in, a guest who is here cannot arrive after today, a booked guest cannot arrive more than 7 days ago, and a stay can be at most 90 nights.'
+          : 'Those days do not work: check-out must be after check-in, a guest who is here cannot arrive after today (or leave before it), a booked guest cannot arrive more than 7 days ago, and a stay can be at most 90 nights.';
         else if (e.reason === 'done') e.message = 'This stay is finished, so its dates cannot change.';
         throw e;
       }

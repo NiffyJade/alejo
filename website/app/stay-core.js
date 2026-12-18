@@ -32,7 +32,7 @@
     list = Number(list) || 0;
     if (blank) return { ok: true, rate: list, percent: 0, price: null };
     if (mode === 'price') {
-      const price = Math.round(v * 100) / 100;
+      const price = Math.round(v * 10000) / 10000;          // an agreed price a night is kept to 4 decimals (sql/067), so a total over 3 nights can be exact
       if (!(price >= 0) || !(list > 0) || price > list) return { ok: false, rate: list, percent: 0, price };
       return { ok: true, rate: price, percent: Math.round((1 - price / list) * 10000) / 100, price };
     }
@@ -55,7 +55,11 @@
     const rows = lines.map((l) => {
       const list = ((types || []).find((t) => t.name === l.type) || {}).rate || 0, qty = Math.max(0, Math.floor(Number(l.qty) || 0)), d = discounted(list, l.mode, l.value);
       const n = lineStay(l, nights, checkIn);
-      return Object.assign({ type: l.type, qty, list, total: Math.round(d.rate * qty * Math.max(0, n.nightsOk ? n.nights : 0) * 100) / 100 }, d, n);
+      // bump: rooms of the line whose total is one kobo more (bumpRate is their price a night), so that an agreed total that does not split evenly
+      // over the rooms still adds up exactly. Each room's total is its price a night times the nights, rounded to the kobo (sql/067).
+      const bump = Math.min(qty, Math.max(0, Math.floor(Number(l.bump) || 0))), nn = Math.max(0, n.nightsOk ? n.nights : 0);
+      const roomT = Math.round(d.rate * nn * 100) / 100, bumpT = bump ? Math.round((Number(l.bumpRate) || d.rate) * nn * 100) / 100 : roomT;
+      return Object.assign({ type: l.type, qty, list, bump, bumpRate: bump ? Number(l.bumpRate) || d.rate : d.rate, total: Math.round((roomT * qty + bump * (bumpT - roomT)) * 100) / 100 }, d, n);
     });
     return { rows, rooms: rows.reduce((s, r) => s + r.qty, 0), total: Math.round(rows.reduce((s, r) => s + r.total, 0) * 100) / 100,
              ok: rows.every((r) => r.ok && r.nightsOk && r.checkInOk && r.qty >= 1), mixed: rows.some((r) => r.ci !== rows[0].ci || r.nights !== rows[0].nights) };
@@ -94,6 +98,22 @@
   const slipShared = (rooms) => {
     const r = rooms || [];
     return r.length && r.every((x) => x.in === r[0].in && x.out === r[0].out) ? { in: r[0].in, out: r[0].out, nights: r[0].nights } : null;
+  };
+
+  // The list on the Bookings page. "Today first" reads top to bottom as: past check-out, should have arrived, arriving today, in house,
+  // coming up, checked out. Within the same day the newest booking is on top.
+  const SHELVES = [['overdue', 'Past check-out'], ['missed', 'Not checked in yet'], ['arriving', 'Arriving today'], ['inhouse', 'In house'], ['coming', 'Coming up'], ['done', 'Checked out']];
+  const shelf = (b, today, late) => (b.stage >= 4 ? 'done' : late ? 'overdue' : b.stage >= 2 ? 'inhouse' : b.in < today ? 'missed' : b.in === today ? 'arriving' : 'coming');
+  const bookedMs = (b) => Date.parse(b.created || '') || 0;
+  const newest = (a, b) => bookedMs(b) - bookedMs(a) || a.in.localeCompare(b.in);
+  const todayFirst = (today, isLate) => {
+    const rank = SHELVES.map((s) => s[0]);
+    return (a, b) => {
+      const sa = shelf(a, today, isLate(a)), sb = shelf(b, today, isLate(b));
+      if (sa !== sb) return rank.indexOf(sa) - rank.indexOf(sb);
+      const day = sa === 'done' ? b.out.localeCompare(a.out) : sa === 'inhouse' || sa === 'overdue' ? a.out.localeCompare(b.out) : sa === 'missed' ? b.in.localeCompare(a.in) : a.in.localeCompare(b.in);
+      return day || bookedMs(b) - bookedMs(a);
+    };
   };
 
   // a manager or the owner undoes any payment; front desk only one they recorded themselves today (the database enforces it)
@@ -161,6 +181,6 @@
   // the selection must always be a stay that is on screen: keep it if it still is, else the first one
   const keepSelection = (ids, current) => (ids.includes(current) ? current : ids[0] || null);
 
-  const api = { STEPS, primary, pay, addDays, nightsBetween, discounted, quote, needs, slipLines, slipShared, group, money, canUndo, methodName, paidWith, website, note, steps, neighbour, keepSelection, deadlineMinutes, minutesOf, overdue, GRACE };
+  const api = { SHELVES, shelf, newest, todayFirst, STEPS, primary, pay, addDays, nightsBetween, discounted, quote, needs, slipLines, slipShared, group, money, canUndo, methodName, paidWith, website, note, steps, neighbour, keepSelection, deadlineMinutes, minutesOf, overdue, GRACE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.AlejoStay = api;
 })(typeof window !== 'undefined' ? window : globalThis);

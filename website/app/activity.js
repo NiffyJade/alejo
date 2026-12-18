@@ -27,7 +27,7 @@
   const TZ = (A.hotel && A.hotel() && A.hotel().timezone) || 'Africa/Lagos';
   const today = (FD && FD.NOW && FD.NOW.date) || new Date().toISOString().slice(0, 10);
   const KINDS = { booking_created: 'Bookings made', checked_in: 'Check-ins', checked_out: 'Check-outs', booking_cancelled: 'Cancellations', booking_deleted: 'Bookings deleted', payment: 'Payments', payment_removed: 'Payments undone', refund: 'Refunds',
-    discount_changed: 'Discounts', room_assigned: 'Room numbers', dates_changed: 'Date changes', rooms_blocked: 'Rooms blocked', block_removed: 'Blocks removed',
+    discount_changed: 'Discounts', room_assigned: 'Room numbers', dates_changed: 'Date changes', room_changed: 'Room upgrades', rooms_blocked: 'Rooms blocked', block_removed: 'Blocks removed',
     service_booked: 'Event hall, gym, pool bookings', service_cancelled: 'Service cancellations', room_type_changed: 'Room types', service_changed: 'Services sold',
     setting_changed: 'Settings', answer_changed: 'Answers', guest_edited: 'Guest details', team_changed: 'Team', signed_in: 'Sign-ins' };
   const ROLE = { staff: 'Front desk', manager: 'Manager', owner: 'Owner' };
@@ -69,7 +69,7 @@
   const bounds = () => ({ from: startOf(range.from), to: startOf(E.add(range.to, 1)) });
 
   const renderPeople = (rows) => {
-    const cell = (v, cls) => h('td', { class: 'num' + (cls ? ' ' + cls : ''), text: v ? String(v) : '–' });
+    const cell = (label, v) => h('td', { class: 'num', 'data-th': label, text: v ? String(v) : '–' });
     $('#acPeopleNote').textContent = E.rangeLabel(range.from, range.to);
     // the person picker lists everyone who did something in the period (plus the automatic changes)
     const keep = $('#acWho').value;
@@ -82,8 +82,8 @@
         onclick: () => { who = r.actor || '(automatic)'; $('#acWho').value = who; loadFeed(); renderPeople(rows); },
         onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } } },
         h('td', {}, h('b', { text: who2(r) }), r.role ? h('small', { text: ' ' + (ROLE[r.role] || r.role) }) : r.actor ? h('small', { text: ' ' + r.actor }) : h('small', { text: ' the bot and scheduler' })),
-        cell(r.actions), cell(r.bookings), cell(r.check_ins), cell(r.check_outs), cell(r.payments), cell(r.discounts), cell(r.cancellations),
-        h('td', { text: r.last ? (dayOf(r.last) === today ? 'Today ' : E.dayLabel(dayOf(r.last)) + ' ') + hhmm(r.last) : '–' }))))));
+        cell('Actions', r.actions), cell('Bookings', r.bookings), cell('Check-ins', r.check_ins), cell('Check-outs', r.check_outs), cell('Payments', r.payments), cell('Discounts', r.discounts), cell('Cancelled', r.cancellations),
+        h('td', { 'data-th': 'Last active', text: r.last ? (dayOf(r.last) === today ? 'Today ' : E.dayLabel(dayOf(r.last)) + ' ') + hhmm(r.last) : '–' }))))));
   };
 
   const renderFeed = (rows) => {

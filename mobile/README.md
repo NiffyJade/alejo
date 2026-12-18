@@ -6,6 +6,12 @@ a new install is only needed when something in `mobile/android` changes. Phones 
 
 iPhones have no app yet: open the dashboard in Safari, then Share, "Add to Home Screen". It gets the same tabs and notifications.
 
+## Signing in
+
+In the app, every member of staff stays signed in until they sign out, so it belongs on a phone that one person keeps. The website in a
+browser, and an app installed on a computer, keep the usual rule (signed out when closed). **If a phone is lost or someone leaves, remove
+them on the Team page.** That cuts their access and notifications; a password reset may not sign the phone out.
+
 ## Build
 
 ```

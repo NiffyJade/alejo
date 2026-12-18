@@ -51,6 +51,13 @@ eq('a price above the normal one, or below zero, is not usable', [S.discounted(3
 const TY = [{ name: 'Studio', rate: 30750 }, { name: 'Apartment', rate: 120000 }];
 const q = S.quote([{ type: 'Studio', qty: 2, mode: 'price', value: '25325' }, { type: 'Apartment', qty: '1', mode: 'percent', value: '' }], TY, 19);
 eq('several room types add up', [q.rooms, q.total, q.ok, q.rows[0].total], [3, 19 * (25325 * 2 + 120000), true, 962350]);
+const qb = S.quote([{ type: 'Studio', qty: 3, mode: 'price', value: '25000', bump: 2, bumpRate: 25000.01 }], TY, 1);
+eq('rooms that pay one kobo more still add up to an agreed total', [qb.rows[0].bump, qb.rows[0].total, qb.total], [2, 75000.02, 75000.02]);
+const q3 = S.quote([{ type: 'Apartment', qty: 1, mode: 'price', value: '33333.3333' }], TY, 3);
+eq('an agreed total over 3 nights is exact (100,000 a stay)', [q3.rows[0].rate, q3.rows[0].total, q3.ok], [33333.3333, 100000, true]);
+const q7 = S.quote([{ type: 'Apartment', qty: 2, mode: 'price', value: String(350000.01 / 7), bump: 1, bumpRate: 350000.02 / 7 }], TY, 7);
+eq('an uneven total over 7 nights and 2 rooms is exact to the kobo', [q7.rows[0].total], [700000.03]);
+eq('a bump is never more than the rooms in the line', S.quote([{ type: 'Studio', qty: 2, mode: 'price', value: '25000', bump: 5 }], TY, 1).rows[0].bump, 2);
 eq('a line with no rooms is not ready', S.quote([{ type: 'Studio', qty: 0, mode: 'percent', value: '' }], TY, 2).ok, false);
 const qn = S.quote([{ type: 'Studio', qty: 2, mode: 'percent', value: '' }, { type: 'Apartment', qty: 1, mode: 'percent', value: '', nights: '5' }, { type: 'Studio', qty: 1, mode: 'percent', value: '', nights: '' }], TY, 3);
 eq('rooms can stay different nights; a blank follows the booking', [qn.rows.map((r) => r.nights), qn.total, qn.mixed, qn.ok], [[3, 5, 3], 3 * 30750 * 3 + 5 * 120000, true, true]);
@@ -117,6 +124,16 @@ eq('still checked in after the checkout DAY is overdue at any time of day', OD({
 eq('leaving tomorrow is not overdue', OD({ stage: 2, out: '2026-11-25' }, 900), false);
 eq('an 11am hotel flags at 11:30, not before', [OD({ stage: 2, out: T }, 689, 660), OD({ stage: 2, out: T }, 690, 660)], [false, true]);
 eq('the grace is 30 minutes', S.GRACE, 30);
+
+// the order of the Bookings list
+const L = (o) => Object.assign({ stage: 0, in: T, out: '2026-11-25', created: '' }, o);
+eq('each stay lands in its section', [L({}), L({ stage: 2 }), L({ in: '2026-11-20' }), L({ in: '2026-12-01' }), L({ stage: 4 })].map((x) => S.shelf(x, T, false)), ['arriving', 'inhouse', 'missed', 'coming', 'done']);
+eq('past check-out is its own section, but never once checked out', [S.shelf(L({ stage: 2 }), T, true), S.shelf(L({ stage: 4 }), T, true)], ['overdue', 'done']);
+eq('today first: arrivals (newest booking on top), in house, coming up, then checked out with the latest first', [
+  L({ id: 'old-done', stage: 4, out: '2026-11-10' }), L({ id: 'later', in: '2026-12-01' }), L({ id: 'early', created: '2026-11-24T08:00:00Z' }), L({ id: 'house', stage: 2, in: '2026-11-22' }),
+  L({ id: 'just-booked', created: '2026-11-24T11:00:00Z' }), L({ id: 'new-done', stage: 5, out: '2026-11-23' }),
+].sort(S.todayFirst(T, () => false)).map((x) => x.id), ['just-booked', 'early', 'house', 'later', 'new-done', 'old-done']);
+eq('newest booking sorts by when it was made, not by check-in', [L({ id: 'a', in: T, created: '2026-11-01T08:00:00Z' }), L({ id: 'b', in: '2026-12-30', created: '2026-11-24T08:00:00Z' })].sort(S.newest).map((x) => x.id), ['b', 'a']);
 
 console.log(`\n${n - fails}/${n} passed`);
 process.exit(fails ? 1 : 0);

@@ -246,7 +246,7 @@
       const body = encodeURIComponent('Hello,\n\nPlease book a demo of Alejo for my hotel.\n\nHotel: ' + hotel + '\nRooms: ' + rooms + '\nMy email: ' + email + '\n\nThank you.');
       status.textContent = 'We could not reach our server, so we are opening your email app instead.';
       btn.disabled = false; btn.textContent = label;
-      location.href = 'mailto:demo@alejo.example?subject=' + subject + '&body=' + body;
+      location.href = 'mailto:adefisayooluwanifemi28@gmail.com?subject=' + subject + '&body=' + body;
     }
   });
 })();
