@@ -3,7 +3,7 @@
 const fs = require('fs'), assert = require('assert');
 const src = fs.readFileSync(__dirname + '/../supabase/functions/staff-copilot/index.ts', 'utf8');
 const block = src.slice(src.indexOf('// ---- pure:start'), src.indexOf('// ---- pure:end'));
-const { buildSnapshot, buildPrompt } = new Function('MODEL', block + '\nreturn { buildSnapshot, buildPrompt, localParts };')('test-model');
+const { buildSnapshot, buildPrompt, claimedRole } = new Function('MODEL', block + '\nreturn { buildSnapshot, buildPrompt, localParts, claimedRole };')('test-model');
 const NOW = Date.parse('2026-10-27T01:31:00Z');                     // 02:31 Lagos
 const ago = (m) => new Date(NOW - m * 60000).toISOString();
 const rows = {
@@ -25,11 +25,34 @@ const rows = {
   knowledge: [{ answer: 'Wi-Fi password is [[WIFI_PASSWORD]]' }, { answer: 'Checkout [[CHECKOUT_TIME]]' }, { answer: 'No placeholders' }],
   settings: [{ key: 'HOTEL_NAME', value: 'BrightSide Hotel' }, { key: 'CHECKOUT_TIME', value: '12:00' }, { key: 'WIFI_PASSWORD', value: '' }],
 };
+rows.rooms = [{ type: 'Suite', total_rooms: 3, price_per_night: 90000, free_tonight: 1, free_tomorrow_night: 2 }, { type: 'Standard', total_rooms: 5, price_per_night: 40000, free_tonight: 4, free_tomorrow_night: 4 }];
 const s = buildSnapshot(rows, NOW);
 let n = 0; const ok = (name, fn) => { fn(); n++; console.log('ok -', name); };
 ok('arrivals today exclude cancelled and checked-out, and say who is not on Telegram', () => {
   assert.deepStrictEqual(s.arriving_today.map((p) => p.guest), ['Chinedu Okafor', 'Blessing Okoro']);
   assert.strictEqual(s.arriving_today[1].on_telegram, false); assert.strictEqual(s.arriving_today[1].room, 'Standard');
+});
+ok('rooms still free are in the snapshot, by type and in all', () => {
+  assert.deepStrictEqual(s.rooms.map((r) => [r.type, r.free_tonight, r.free_tomorrow_night]), [['Suite', 1, 2], ['Standard', 4, 4]]);
+  assert.strictEqual(s.rooms_free_tonight_in_all, 5); assert.strictEqual(s.rooms_free_tomorrow_night_in_all, 6);
+  assert.deepStrictEqual(buildSnapshot({ bookings: [], escalations: [] }, NOW).rooms, []);
+});
+ok('a guest with several rooms is one entry, named tidily', () => {
+  const r = buildSnapshot({ bookings: [
+    { check_in: '2026-10-27', check_out: '2026-10-28', status: 'checked_in', room_type: 'Standard', room_number: null, guests: { name: 'mr.raji bolanle', telegram_chat_id: 1 } },
+    { check_in: '2026-10-27', check_out: '2026-10-28', status: 'checked_in', room_type: 'Standard', room_number: null, guests: { name: 'mr.raji bolanle', telegram_chat_id: 1 } },
+    { check_in: '2026-10-27', check_out: '2026-10-28', status: 'booked', room_type: 'Suite', room_number: '301', guests: { name: 'Mr.Raji Bolanle', telegram_chat_id: null } },
+    { check_in: '2026-10-27', check_out: '2026-10-28', status: 'booked', room_type: 'Studio', room_number: null, guests: { name: 'ada obi', telegram_chat_id: 2 } },
+  ], escalations: [] }, NOW).arriving_today;
+  assert.strictEqual(r.length, 2);
+  assert.deepStrictEqual([r[0].guest, r[0].rooms, r[0].room, r[0].on_telegram, r[0].status], ['Mr. Raji Bolanle', 3, '2 x Standard, Suite 301', false, 'checked_in, booked']);
+  assert.deepStrictEqual([r[1].guest, r[1].rooms, r[1].room], ['Ada Obi', 1, 'Studio']);
+});
+ok('the role a token claims is read, and garbage claims nothing', () => {
+  const jwt = (o) => 'h.' + Buffer.from(JSON.stringify(o)).toString('base64url') + '.s';
+  assert.strictEqual(claimedRole(jwt({ role: 'service_role' })), 'service_role');
+  assert.strictEqual(claimedRole(jwt({ role: 'authenticated' })), 'authenticated');
+  for (const bad of ['', 'abc', 'a.b.c', 'a.!!!.c', undefined]) assert.strictEqual(claimedRole(bad), '');
 });
 ok('tomorrow, in house and leaving today are separate lists', () => {
   assert.deepStrictEqual(s.arriving_tomorrow.map((p) => p.guest), ['Tolu Adeyemi']);

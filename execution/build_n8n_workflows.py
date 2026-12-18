@@ -326,7 +326,7 @@ return [{ json: { ...u, hotel: $input.first().json.hotel } }];
     w.link(attach, cls)
 
     rules = []
-    for t in ("start", "callback", "staff_reply", "guest_message", "contact", "booking_cb", "hello", "menu", "mybooking", "rating"):
+    for t in ("start", "callback", "staff_reply", "guest_message", "contact", "booking_cb", "hello", "menu", "mybooking", "rating", "staff_question"):
         rules.append({"conditions": {"options": {"caseSensitive": True, "leftValue": "", "typeValidation": "strict", "version": 3},
                                      "conditions": [cond("={{ $json.type }}", "string", "equals", t)], "combinator": "and"},
                       "renameOutput": True, "outputKey": t})
@@ -633,6 +633,38 @@ return [{ json: { message: String((e && e.message) || e || 'unknown error').slic
                     "Try: \"Do you have a room this Friday to Sunday?\"\n\n"
                     "The buttons below are always here: My booking (your reference), Check availability, Check in and Check out.", (700, 1850), menu=True)
     w.link(sw, hello, 6)
+
+    # ---- STAFF QUESTION: someone in the staff group asks Alejo ("/report", "/ask who is booked in?", "@bot ...", "Alejo, ...").
+    # The report is the morning summary on demand (the same figures and layout). Any other question goes to the staff-copilot function,
+    # which answers from the hotel's live records. Everything comes back as one tidy message that replies to the question.
+    # Only messages from the hotel's own staff group get here (see Classify), so guests can never reach this.
+    sq_report = if_node(w, "Asks for the report?", "={{ $json.kind }}", "string", "equals", (700, 3900), right="report")
+    sq_ctx = code(w, "Context", "return [{ json: { settings: {}, hotel: $('Classify').first().json.hotel } }];", (920, 3820))
+    sq_fig = http(w, "Staff report figures", "POST", "=" + SB + "/rpc/daily_digest", (1140, 3820), body="={{ JSON.stringify({}) }}", always=True,
+                  onError="continueRegularOutput")
+    sq_ok = if_node(w, "Figures ready?", "={{ $json.today }}", "string", "notEmpty", (1360, 3820))
+    sq_text = code(w, "Staff report text", booking_js("daily_digest_compose.js"), (1580, 3760))
+    sq_ask = if_node(w, "Asks a question?", "={{ $json.kind }}", "string", "equals", (920, 4040), right="ask")
+    sq_type = tg_typing(w, "Staff typing", w.hx + ".staff_chat_id", (1140, 3980), onError="continueRegularOutput")
+    sq_llm = http(w, "Ask the assistant", "POST", "=" + ENV["SUPABASE_URL"] + "/functions/v1/staff-copilot", (1360, 3980),
+                  body="={{ JSON.stringify({ hotel_id: " + w.hx + ".id, question: $('Classify').first().json.question, source: 'telegram' }) }}",
+                  always=True, onError="continueRegularOutput")
+    sq_fmt = code(w, "Format staff answer", booking_js("staff_answer.js"), (1800, 3900))
+    sq_send = tg_call(w, "Reply in staff group", "sendMessage",
+                      {"chat_id": w.hx + ".staff_chat_id", "text": "$json.text", "parse_mode": "'HTML'",
+                       "reply_to_message_id": "$json.reply_to || undefined", "allow_sending_without_reply": "true"},
+                      (2020, 3900), onError="continueRegularOutput")
+    w.link(sw, sq_report, 10)
+    w.link(sq_report, sq_ctx, 0)
+    w.chain(sq_ctx, sq_fig, sq_ok)
+    w.link(sq_ok, sq_text, 0)
+    w.link(sq_text, sq_fmt)
+    w.link(sq_ok, sq_fmt, 1)
+    w.link(sq_report, sq_ask, 1)
+    w.link(sq_ask, sq_type, 0)
+    w.chain(sq_type, sq_llm, sq_fmt)
+    w.link(sq_ask, sq_fmt, 1)
+    w.link(sq_fmt, sq_send)
     return w
 
 

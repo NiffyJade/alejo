@@ -32,6 +32,29 @@ if (u.callback_query) {
       const learn = /^#kb\s+/i.test(text);
       out = { type: 'staff_reply', reply_to: m.reply_to_message.message_id,
               text: learn ? text.replace(/^#kb\s+/i, '') : text, learn };
+    } else if (text) {
+      // A question for Alejo, asked in the staff group. Only what is clearly meant for the bot counts, so ordinary staff chat is left alone:
+      // /report, /ask <question>, /help, a message that mentions the bot (@name ...), or one that starts with "Alejo".
+      const bot = String(u.hotel && u.hotel.bot_username || '').replace(/^@/, '').toLowerCase();
+      const cmd = text.match(/^\/(\w+)(?:@(\w+))?(?:\s+([\s\S]*))?$/);
+      let q = null, kind = 'ask';
+      if (cmd) {
+        const c = cmd[1].toLowerCase(), to = (cmd[2] || '').toLowerCase();
+        if (!to || !bot || to === bot) {                         // a command meant for another bot in the same group is not ours
+          if (/^(report|today|summary|digest)$/.test(c)) { q = ''; kind = 'report'; }
+          else if (/^(help|start)$/.test(c)) { q = ''; kind = 'help'; }
+          else if (/^(ask|alejo)$/.test(c)) { q = (cmd[3] || '').trim(); }
+        }
+      } else if (bot && text.toLowerCase().includes('@' + bot)) {
+        q = text.replace(new RegExp('@' + bot, 'ig'), ' ').replace(/\s+/g, ' ').trim();
+      } else if (/^alejo\b[\s,:;-]*/i.test(text)) {
+        q = text.replace(/^alejo\b[\s,:;-]*/i, '').trim();
+      }
+      if (q !== null) {
+        if (kind === 'ask' && /^(today'?s?\s+)?(report|summary|digest|rundown)\b[\s?!.]*$/i.test(q)) kind = 'report';
+        else if (kind === 'ask' && !q) kind = 'help';
+        out = { type: 'staff_question', kind, question: q.slice(0, 300), message_id: m.message_id, from_name: fromName };
+      }
     }
   } else if (m.chat.type === 'private' && m.contact) {
     const phone = String(m.contact.phone_number || '').replace(/\D/g, '');
