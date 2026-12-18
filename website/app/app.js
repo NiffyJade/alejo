@@ -248,8 +248,8 @@
     // a line is a heading ("## Title"), an item ("• Name · detail · detail": the first part is bold, the rest sits under it) or plain text
     const row = (l) => {
       if (l.startsWith('## ')) return h('p', { class: 'a-h', text: l.slice(3) });
-      if (/^[•\-] /.test(l)) { const [first, ...rest] = l.slice(2).split(' · '); return h('div', { class: 'cp-li' }, h('b', { text: first }), rest.length ? h('small', { text: rest.join(' · ') }) : null); }
-      return h('p', { class: /:$/.test(l) ? 'a-h' : '', text: l });
+      if (/^[•\-] /.test(l)) { const [first, ...rest] = l.slice(2).split(' · '); const more = rest.join(' · '); return h('div', { class: 'cp-li' + (more && more.length <= 16 ? ' kv' : '') }, h('b', { text: first }), more ? h('small', { text: more }) : null); }
+      return h('p', { class: /:$/.test(l) ? 'a-t' : '', text: l });
     };
     const bubble = (who, lines) => { const m = h('div', { class: 'cp-m ' + (who === 'user' ? 'cp-u' : 'cp-a') }, lines.map(row)); log.append(m); down(); return m; };
     const say = (who, lines) => { bubble(who, lines); history.push({ who, lines }); store.set(history); };

@@ -3,7 +3,7 @@
 const fs = require('fs'), assert = require('assert');
 const src = fs.readFileSync(__dirname + '/../supabase/functions/staff-copilot/index.ts', 'utf8');
 const block = src.slice(src.indexOf('// ---- pure:start'), src.indexOf('// ---- pure:end'));
-const { buildSnapshot, buildPrompt, claimedRole } = new Function('MODEL', block + '\nreturn { buildSnapshot, buildPrompt, localParts, claimedRole };')('test-model');
+const { buildSnapshot, buildPrompt, claimedRole, headingOnly } = new Function('MODEL', block + '\nreturn { buildSnapshot, buildPrompt, localParts, claimedRole, headingOnly };')('test-model');
 const NOW = Date.parse('2026-10-27T01:31:00Z');                     // 02:31 Lagos
 const ago = (m) => new Date(NOW - m * 60000).toISOString();
 const rows = {
@@ -36,6 +36,25 @@ ok('rooms still free are in the snapshot, by type and in all', () => {
   assert.deepStrictEqual(s.rooms.map((r) => [r.type, r.free_tonight, r.free_tomorrow_night]), [['Suite', 1, 2], ['Standard', 4, 4]]);
   assert.strictEqual(s.rooms_free_tonight_in_all, 5); assert.strictEqual(s.rooms_free_tomorrow_night_in_all, 6);
   assert.deepStrictEqual(buildSnapshot({ bookings: [], escalations: [] }, NOW).rooms, []);
+});
+ok('free rooms for every night are laid out by room type, in a fixed column order', () => {
+  const g = buildSnapshot({ bookings: [], escalations: [], nights: [
+    { day: '2026-10-27', room_type: 'Standard', free: 4 }, { day: '2026-10-27', room_type: 'Suite', free: 1 },
+    { day: '2026-10-28', room_type: 'Standard', free: 2 }, { day: '2026-10-28', room_type: 'Suite', free: 0 } ] }, NOW).free_by_night;
+  assert.deepStrictEqual(g.room_types, ['Standard', 'Suite']);
+  assert.deepStrictEqual(g.nights, { '2026-10-27': { label: 'Tue 27 Oct', all: 5, by_type: [4, 1] }, '2026-10-28': { label: 'Wed 28 Oct', all: 2, by_type: [2, 0] } });
+  assert.deepStrictEqual(buildSnapshot({ bookings: [], escalations: [] }, NOW).free_by_night, { room_types: [], nights: {} });
+});
+ok('a reply that stops at its heading is spotted, a full list is not', () => {
+  assert.strictEqual(headingOnly('37 rooms free on Tue 22 Dec:'), true);
+  assert.strictEqual(headingOnly('37 rooms free on Tue 22 Dec:\n• Studio Room · 3 free'), false);
+  assert.strictEqual(headingOnly('Nobody arrives today.'), false);
+  assert.strictEqual(headingOnly(''), false);
+});
+ok('every night carries its weekday label, worked out in code', () => {
+  const n = buildSnapshot({ bookings: [], escalations: [], nights: [{ day: '2026-12-22', room_type: 'A', free: 1 }, { day: '2026-12-24', room_type: 'A', free: 2 }] }, NOW).free_by_night.nights;
+  assert.strictEqual(n['2026-12-22'].label, 'Tue 22 Dec');
+  assert.strictEqual(n['2026-12-24'].label, 'Thu 24 Dec');
 });
 ok('a guest with several rooms is one entry, named tidily', () => {
   const r = buildSnapshot({ bookings: [
