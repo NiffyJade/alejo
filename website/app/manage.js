@@ -310,10 +310,10 @@
   };
 
   // step 3: how much is paid now, how, and where the booking came from
-  const moneyFields = ({ sources, total, changed }) => {
+  const moneyFields = ({ sources, total, changed, paidNow = 'none' }) => {
     const part = input({ type: 'number', min: '0', step: 'any', inputmode: 'decimal' });
     const partField = field('Amount paid now (₦)', part), balance = h('p', { class: 'nb-balance', 'aria-live': 'polite' });
-    const how = chips('paid', 'Paid now', [['none', 'Nothing yet'], ['full', 'Full amount'], ['part', 'Part of it']], 'none', () => { changed(); if (how.value === 'part') part.focus(); });
+    const how = chips('paid', 'Paid now', [['none', 'Nothing yet'], ['full', 'Full amount'], ['part', 'Part of it']], paidNow, () => { changed(); if (how.value === 'part') part.focus(); });
     const method = chips('method', 'Paid by', METHODS.slice(1), '');
     const source = chips('source', 'Booked through', sources, 'walk-in');
     const paid = () => (how.value === 'full' ? total() : how.value === 'part' ? Number(part.value) || 0 : 0);
@@ -405,7 +405,7 @@
       left: h('input', { type: 'checkbox' }),
       dreason: input({ type: 'text', maxlength: 200, autocomplete: 'off' }),
     };
-    const money = moneyFields({ sources: [['walk-in', 'Walk-in'], ['phone', 'Phone call'], ['booking.com', 'Booking.com'], ['online', 'Online'], ['other', 'Other']], total: () => quoteNow().total, changed: () => render() });
+    const money = moneyFields({ sources: [['walk-in', 'Walk-in'], ['phone', 'Phone call'], ['booking.com', 'Booking.com'], ['online', 'Online'], ['other', 'Other']], total: () => quoteNow().total, changed: () => render(), paidNow: 'full' });   // a room is usually paid for at the desk, so "Full amount" is ticked to begin with
     const who = guestFields({ phoneHint: 'Finds them next time and links their Telegram.', rooms: true, changed: () => render(), matched: () => frame.go(1), picked: () => giveUsual(),
       cleared: () => { if (autoLine) { autoLine.setPrice(false); autoLine = null; } frame.restart(); render(); } });
 
