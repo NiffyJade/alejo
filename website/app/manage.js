@@ -384,7 +384,7 @@
     const submit = h('button', { class: 'btn nb-next', type: 'submit' });
     const scroller = h('div', { class: 'nb-scroll' }, panels);
     const render = () => {
-      const p = paint();
+      const p = paint(step);
       tabs.forEach((t, i) => {
         t.querySelector('small').textContent = i < step || (i !== step && i <= reached) ? p.said[i] || '' : '';
         t.classList.toggle('done', i < step); t.disabled = i > reached && i !== step + 1;
@@ -494,19 +494,28 @@
       line.setDates = (on) => { datesPanel.hidden = !on; datesBtn.hidden = on; if (on) arrives.focus(); else { arrives.value = ''; nights.value = ''; } render(); };
       line.setPrice = (on, quiet) => { pricePanel.hidden = !on; priceBtn.hidden = on; if (on && !quiet) d.price.focus(); else if (!on) d.set('percent', ''); render(); };
       line.isOpen = () => !datesPanel.hidden || !pricePanel.hidden;
-      line.remove = () => { lines.splice(lines.indexOf(line), 1); line.el.remove(); if (autoLine === line) autoLine = null; };
+      line.remove = () => { lines.splice(lines.indexOf(line), 1); line.el.remove(); line.deal.remove(); if (autoLine === line) autoLine = null; };
+      // the price boxes are offered on the room step and again on the payment step: the same boxes, moved to whichever step is showing
+      line.dealHead = h('b', {}); line.dealWarn = h('small', { class: 'nb-warn' });
+      line.deal = h('div', { class: 'nb-line' }, line.dealHead, line.dealWarn);
+      line.showPrice = (paying) => {
+        priceBtn.textContent = paying ? 'Add a discount or agreed price' : 'Change price';
+        if (paying && priceBtn.parentNode !== line.deal) line.deal.append(priceBtn, pricePanel);
+        else if (!paying && priceBtn.parentNode !== opts) { opts.insertBefore(priceBtn, line.split); line.el.append(pricePanel); }
+      };
       line.split = link('Add another with different dates or price', () => { const l = addLine(type); l.setDates(true); }, `Add another ${type} with different dates or price`);
       line.drop = link('Remove', () => { line.remove(); render(); }, `Remove ${type}`);
+      const opts = h('div', { class: 'mroom-opts' }, datesBtn, priceBtn, line.split, line.drop);
       line.el = h('div', { class: 'nb-line' },
         h('div', { class: 'nb-line-h' }, h('div', {}, line.head, line.priceNote), line.count),
         line.warn,
         (line.tiles = numbersOf(type).length ? roomTiles({ picked: line.picked, onChange: () => render(), get: () => ({ type, ci: line.stay[0], co: line.stay[1], max: line.qty,
           others: new Set(lines.filter((l) => l !== line && l.type === type && l.stay[0] < line.stay[1] && l.stay[1] > line.stay[0]).flatMap((l) => l.picked)) }) }) : null) && line.tiles.el,
-        h('div', { class: 'mroom-opts' }, datesBtn, priceBtn, line.split, line.drop),
+        opts,
         datesPanel, pricePanel);
       nights.addEventListener('input', () => render());
       arrives.addEventListener('input', () => render());
-      lines.push(line); box.append(line.el);
+      lines.push(line); box.append(line.el); dealBox.append(line.deal);
       if (lines.length === 1) giveUsual();
       return line;
     };
@@ -553,6 +562,8 @@
     });
     const tileBox = h('div', { class: 'nb-tiles' }, tiles.map((t) => t.el));
     const reasonField = field('Reason for the discount (optional)', f.dreason);
+    const dealBox = h('div', { class: 'nb-lines' });
+    let atStep = 0;
 
     /* ----- step 3: payment ----- */
     const total = h('div', { class: 'nb-total' });
@@ -586,7 +597,8 @@
     };
     // why a line's price is refused
     const badPrice = (l, r) => (l.d.typed() === 'total' ? `The total must be from 0 to ${FD.naira(r.list * r.qty * r.nights)}.` : `The price must be from 0 to ${FD.naira(r.list)} a night.`);
-    const paint = () => {
+    const paint = (step) => {
+      atStep = step;
       syncState();
       const q = quoteNow(), ci = f.ci.value, co = f.co.value, past = !!ci && ci < t0, n = Math.floor(Number(f.nights.value) || 0);
       const short = shortage(q), need = ST.needs(q.rows);
@@ -627,6 +639,7 @@
         const max = r.ci >= t0 && free != null ? Math.min(MAX_QTY, free) : MAX_QTY;
         l.count.replaceChildren(...(two ? [stepper(`${l.type} rooms on this line`, l.qty, () => { if (l.qty > 1) l.qty -= 1; else l.remove(); render(); }, () => { l.qty += 1; render(); }, l.qty >= max)] : []));
         l.drop.hidden = !two;
+        l.dealHead.textContent = `${r.qty} × ${l.type}`; l.dealWarn.textContent = r.ok ? '' : badPrice(l, r); l.showPrice(step === 2);
         l.stay = [r.ci, r.co]; if (l.tiles) l.tiles.paint();
         l.split.hidden = !l.isOpen() || (two && ofType(l.type)[0] !== l);   // only for someone already changing dates or price
       });
@@ -655,11 +668,13 @@
         if (!lines.length) return { text: 'Choose a room.', el: (tiles.find((t) => !t.pickBtn.disabled) || tiles[0] || {}).pickBtn };
         const odd = q.rows.find((r) => !r.nightsOk || !r.checkInOk);
         if (odd) return { text: `Check the dates of ${odd.type}: the nights are a whole number from 1 to 90 and the arrival is a real day, or leave them blank for the booking's dates.` };
-        const bad = q.rows.find((r) => !r.ok);
+        const bad = atStep !== 2 && q.rows.find((r) => !r.ok);             // on the payment step the price is checked there, where its boxes are
         if (bad) return { text: `Check the price of ${bad.type}: ${badPrice(lines[q.rows.indexOf(bad)], bad)[0].toLowerCase()}${badPrice(lines[q.rows.indexOf(bad)], bad).slice(1)}` };
         const short = shortage(q);
         return short ? { text: short.text + ' Choose fewer, another room type or other dates.' } : null;
       }
+      const rows = quoteNow().rows, at = rows.findIndex((r) => !r.ok);
+      if (at >= 0) { const why = badPrice(lines[at], rows[at]); return { text: `Check the price of ${rows[at].type}: ${why[0].toLowerCase()}${why.slice(1)}`, el: lines[at].d.price }; }
       return money.check();
     };
     const create = async (saved) => {
@@ -702,8 +717,8 @@
     const leave = () => (lines.length && !confirm('Switch what you are booking? The rooms you chose will be cleared.') ? null : { name: who.name.value, phone: who.phone.value, guest: who.guest });
     const panels = [
       h('section', { class: 'nb-step' }, stepHeading('Who is staying?'), kindChips('room', leave), who.els),
-      h('section', { class: 'nb-step', hidden: true }, stepHeading('Which room?'), dates, tileBox, box, reasonField),
-      h('section', { class: 'nb-step', hidden: true }, stepHeading('Payment'), total, money.els, nowRow, leftRow, lateNote, roomField),
+      h('section', { class: 'nb-step', hidden: true }, stepHeading('Which room?'), dates, tileBox, box),
+      h('section', { class: 'nb-step', hidden: true }, stepHeading('Payment'), total, dealBox, reasonField, money.els, nowRow, leftRow, lateNote, roomField),
     ];
     const returning = !!(prefill && prefill.guest);
     frame = stepForm({ names: STEPS, panels, paint, check, create, firstBox: () => (who.guest ? null : who.name), filled: () => !!lines.length || (!returning && who.typed()) });
