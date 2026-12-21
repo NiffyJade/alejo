@@ -396,7 +396,8 @@
     let B, today, sets;
     const compute = () => {
       B = FD.bookings; today = FD.NOW.date;
-      sets = { arriving: B.filter((b) => b.in === today), inhouse: B.filter((b) => b.stage >= 2 && b.stage < 4), leaving: B.filter((b) => b.out === today && b.stage < 4), overdue: B.filter(isOverdue), all: B };
+      // arriving: still to arrive. Once checked in (or gone) a guest is no longer "arriving"; they are counted in house
+      sets = { arriving: B.filter((b) => b.in === today && b.stage < 2), inhouse: B.filter((b) => b.stage >= 2 && b.stage < 4), leaving: B.filter((b) => b.out === today && b.stage < 4), overdue: B.filter(isOverdue), all: B };
       if (tab === 'overdue' && !sets.overdue.length) tab = 'all';       // everyone has been checked out: the red tab goes away
     };
     compute();
@@ -435,7 +436,7 @@
     const tile = (id, n, label) => h('button', { class: 'tile' + (tab === id ? ' on' : ''), type: 'button', 'aria-pressed': String(tab === id), onclick: pickTab(id) }, h('b', { text: String(n) }), h('span', { text: label }));
     const paintSum = () => $('#bsum').replaceChildren(
       tile('arriving', sets.arriving.length, 'arriving today'), tile('inhouse', sets.inhouse.length, 'in house'), tile('leaving', sets.leaving.length, 'leaving today'),
-      h('button', { class: 'tile', type: 'button', onclick: pickTab('arriving') }, h('b', { text: FD.naira(sets.arriving.reduce((s, b) => s + b.total, 0)) }), h('span', { text: 'booked for today\'s arrivals' })));
+      h('button', { class: 'tile', type: 'button', onclick: pickTab('arriving') }, h('b', { text: FD.naira(B.reduce((s, b) => s + (b.in === today ? b.total : 0), 0)) }), h('span', { text: 'booked for today\'s arrivals' })));
 
     const phoneOf = (b) => (b.phone || '').replace(/[^\d+]/g, '');
     const detailEl = $('#bdetail');
