@@ -356,7 +356,7 @@
       } }, 'Send reply');
       const composer = h('div', { class: 'composer' }, ta,
         h('div', { class: 'row2' }, st === 'needs' && !c.fact && canTeach ? h('label', { class: 'check', for: 'keep' }, keep, LIVE ? 'Save as an answer for future guests' : 'Save my answer to Facts') : h('span', { class: 'sub', text: '' }), sendBtn));
-      if (LIVE && !c.escId) { ta.disabled = true; ta.value = ''; ta.placeholder = c.phone && st === 'needs' ? 'Phone caller: call ' + c.phone + ' back, then press Resolve.' : 'Nothing is waiting for a reply here.'; sendBtn.disabled = true; }
+      if (LIVE && !c.escId) { ta.disabled = true; ta.value = ''; ta.placeholder = c.money ? 'Money to collect: record the payment on their booking, or press Resolve.' : c.phone && st === 'needs' ? 'Phone caller: call ' + c.phone + ' back, then press Resolve.' : 'Nothing is waiting for a reply here.'; sendBtn.disabled = true; }
       pane.replaceChildren(...[head, need, h('div', { class: 'thread', id: 'thread', tabindex: '0', 'aria-label': 'Conversation' }, bubbles), composer].filter(Boolean));
       const th = $('#thread'); th.scrollTop = th.scrollHeight;
     };

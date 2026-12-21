@@ -86,10 +86,22 @@
     const outDay = input({ type: 'date', value: g.check_in < today ? addDays(today, g.nights) : g.check_out });
     let len = g.nights;                                           // the last stay length that made sense
     const nightsN = () => (isDay(inDay.value) && isDay(outDay.value) ? between(inDay.value, outDay.value) : 0);
-    const lines = g.rooms.map((r) => ({
-      type: h('select', { class: 'minput' }, types.map((t) => h('option', { value: t.name, text: t.name + (t.rate ? ' · ' + FD.naira(t.rate) : ''), selected: t.name === r.type }))),
-      qty: input({ type: 'number', min: '1', max: '30', inputmode: 'numeric', value: r.qty }),
-    }));
+    const lines = g.rooms.map((r) => {
+      const line = {
+        type: h('select', { class: 'minput' }, types.map((t) => h('option', { value: t.name, text: t.name + (t.rate ? ' · ' + FD.naira(t.rate) : ''), selected: t.name === r.type }))),
+        qty: input({ type: 'number', min: '1', max: '30', inputmode: 'numeric', value: r.qty }),
+      };
+      // the same three boxes as New booking: agreed total, price a night, percent off (manage.js). Out of sight until asked for.
+      const d = window.AlejoPriceBoxes(() => rateOf(line.type.value), () => { typed = false; update(); }, undefined, undefined, () => nightsN(), () => Number(line.qty.value) || 1);
+      const open = (on) => { panel.hidden = !on; button.hidden = on; if (on) d.price.focus(); else { d.set('percent', ''); typed = false; update(); } };
+      const button = h('button', { class: 'mlink', type: 'button', text: 'Discount or agreed price', 'aria-label': 'Discount or agreed price for ' + r.type, onclick: () => open(true) });
+      const panel = h('div', { class: 'mpanel', hidden: true },
+        h('div', { class: 'mgrid three' }, field('Agreed total (₦)', d.total), field('Agreed price a night (₦)', d.price), field('Discount (%)', d.percent)),
+        h('button', { class: 'mlink', type: 'button', text: 'Use the normal price', onclick: () => open(false) }));
+      return Object.assign(line, { d, button, panel });
+    });
+    const reason = input({ type: 'text', maxlength: '200', autocomplete: 'off' });
+    const reasonField = field('Reason for the discount (optional)', reason);
     const paid = input({ type: 'number', min: '0', step: 'any', inputmode: 'decimal' });
     const method = h('select', { class: 'minput' }, [['', 'How was it paid?'], ['cash', 'Cash'], ['transfer', 'Bank transfer'], ['pos', 'POS / card'], ['other', 'Other']].map(([v, t]) => h('option', { value: v, text: t, selected: v === (g.pay_with || '') })));
     const room = input({ type: 'text', maxlength: '20', autocomplete: 'off' });
@@ -99,13 +111,22 @@
     const sum = h('p', { class: 'desk-sum', 'aria-live': 'polite' }), err = h('p', { class: 'desk-warn', role: 'alert' });
     const go = h('button', { class: 'btn', type: 'submit', text: 'Save and check in' });
     const count = () => lines.reduce((s, l) => s + (Number(l.qty.value) || 0), 0);
-    const owed = () => lines.reduce((s, l) => s + rateOf(l.type.value) * (Number(l.qty.value) || 0) * nightsN(), 0);
+    const quoteNow = () => window.AlejoStay.quote(lines.map((l) => ({ type: l.type.value, qty: l.qty.value, mode: l.d.mode(), value: l.d.value(), bump: l.d.bump(), bumpRate: l.d.bumpRate() })), types, nightsN(), inDay.value);
+    const badPrice = (q) => {
+      const i = q.rows.findIndex((r) => !r.ok);
+      if (i < 0) return '';
+      const r = q.rows[i];
+      return lines[i].d.typed() === 'total' ? `${r.type}: the total must be from 0 to ${FD.naira(r.list * r.qty * r.nights)}.` : `${r.type}: the price must be from 0 to ${FD.naira(r.list)} a night.`;
+    };
     let typed = false, wasLater = false;
     const update = () => {
-      const t = owed();
-      if (!typed) paid.value = t ? String(t) : '';
+      lines.forEach((l) => l.d.mirror());                          // the other boxes follow the room, the number of rooms and the nights
+      const q = quoteNow(), t = q.total, bad = badPrice(q);
+      const full = q.rows.reduce((s, r) => s + r.list * r.qty * Math.max(0, nightsN()), 0), off = Math.round((full - t) * 100) / 100;
+      if (!typed) paid.value = t && !bad ? String(t) : '';
       const p = Number(paid.value) || 0;
-      sum.textContent = t ? `Total ${FD.naira(t)}. ${p >= t ? (p > t ? `${FD.naira(p - t)} more than the total.` : 'Paid in full.') : `Balance ${FD.naira(t - p)}.`}` : '';
+      sum.textContent = bad || (full > 0 ? `Total ${FD.naira(t)}${off > 0 ? ` (${FD.naira(off)} off)` : ''}. ${p >= t ? (p > t ? `${FD.naira(p - t)} more than the total.` : 'Paid in full.') : `Balance ${FD.naira(Math.round((t - p) * 100) / 100)}.`}` : '');
+      reasonField.hidden = !(off > 0) || !!bad;
       roomField.hidden = count() !== 1;
       if (nightsN() > 0) len = nightsN();
       const later = isDay(inDay.value) && inDay.value > today;      // arriving later is booked, not checked in
@@ -128,9 +149,17 @@
       err.textContent = '';
       if (nightsN() < 1 || nightsN() > 90) { err.textContent = 'Check out must be after check in.'; return; }
       if (Number(paid.value) > 0 && !method.value) { err.textContent = 'Choose how it was paid.'; method.focus(); return; }
+      const bad = badPrice(quoteNow());
+      if (bad) { err.textContent = bad; return; }
+      const rooms = lines.flatMap((l) => {
+        const v = l.d.value(), bump = l.d.bump(), o = { type: l.type.value, qty: (Number(l.qty.value) || 0) - bump };
+        if (v !== '') o[l.d.mode() === 'price' ? 'price' : 'discount'] = Number(v);
+        // an agreed total that does not split evenly: some rooms of the line pay one kobo more for the stay
+        return bump > 0 ? [o, Object.assign({}, o, { qty: bump, price: l.d.bumpRate() })].filter((x) => x.qty > 0) : [o];
+      });
       go.disabled = true;
       try {
-        await A.manage.desk.checkIn({ id: g.id, rooms: lines.map((l) => ({ type: l.type.value, qty: Number(l.qty.value) || 0 })), nights: nightsN(), checkIn: inDay.value,
+        await A.manage.desk.checkIn({ id: g.id, rooms, nights: nightsN(), checkIn: inDay.value, discountReason: reason.value.trim(),
           paid: Number(paid.value) || 0, method: method.value, room: count() === 1 ? room.value.trim() : '', checkInNow: now.checked });
         dlg.close();
         say(`${g.name} is ${now.checked ? 'checked in' : 'booked'}.`);
@@ -143,10 +172,11 @@
       }
     } },
       h('p', {}, h('b', { text: g.name }), ` · ${g.phone} · number ${g.no}`),
-      lines.map((l) => h('div', { class: 'mgrid' }, field('Room type', l.type), field('How many', l.qty))),
+      lines.map((l) => [h('div', { class: 'mgrid' }, field('Room type', l.type), field('How many', l.qty)), h('div', { class: 'mroom-opts' }, l.button), l.panel]),
       h('div', { class: 'mgrid' }, field('Check in', inDay), field('Check out', outDay)),
       stayNote,
       sum,
+      reasonField,
       h('div', { class: 'mgrid' }, field('Amount paid now (₦)', paid), field('How was it paid?', method)),
       roomField,
       h('label', { class: 'desk-tick' }, now, ' Check them in now'),

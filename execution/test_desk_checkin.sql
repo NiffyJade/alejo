@@ -1,5 +1,5 @@
 -- Test for sql/063_desk_checkin.sql and sql/068_desk_dates.sql. Dry run (nothing is applied):
---   python -I -X utf8 execution/dry_run_sql.py sql/063_desk_checkin.sql sql/068_desk_dates.sql execution/test_desk_checkin.sql
+--   python -I -X utf8 execution/dry_run_sql.py sql/063_desk_checkin.sql sql/068_desk_dates.sql sql/070_desk_discount.sql execution/test_desk_checkin.sql
 -- Rolled back at the end: a PASS prints "PASS: ALL OK".
 do $$
 declare
@@ -104,7 +104,7 @@ begin
   -- the public can call the two form functions and nothing else
   assert has_function_privilege('anon', 'desk_form(text,integer,date,date)', 'execute'), 'anon form';
   assert not has_function_privilege('anon', 'staff_desk_list(uuid)', 'execute'), 'anon cannot list';
-  assert not has_function_privilege('anon', 'staff_desk_check_in(uuid,jsonb,integer,numeric,text,text,boolean,date)', 'execute'), 'anon cannot check in';
+  assert not has_function_privilege('anon', 'staff_desk_check_in(uuid,jsonb,integer,numeric,text,text,boolean,date,text)', 'execute'), 'anon cannot check in';
   assert not has_table_privilege('anon', 'desk_requests', 'select'), 'anon cannot read the table';
   assert not has_table_privilege('authenticated', 'desk_requests', 'select'), 'nor can a signed-in browser directly';
 
@@ -148,6 +148,30 @@ begin
   r := desk_submit('desk-a-test', 'token-d002', 'Eve Guest', '08036666666', studio, 1, null, null, t + 3, t + 4);
   r := desk_submit('desk-a-test', 'token-d002', 'Eve Guest', '08036666666', studio, 1, null, null, t + 3, t + 6);
   assert (select check_in = t + 3 and check_out = t + 6 and nights = 3 from desk_requests where token = 'token-d002'), 'edited dates';
+
+  -- a discount or an agreed price when taking payment (sql/070)
+  perform set_config('request.headers', '{"x-forwarded-for":"203.0.113.150"}', true);
+  perform desk_submit('desk-a-test', 'token-p001', 'Price Guest', '08037777771', studio, 2, null, null, t + 20, t + 22);
+  perform desk_submit('desk-a-test', 'token-p002', 'Percent Guest', '08037777772', studio, 2, null, null, t + 30, t + 32);
+  perform desk_submit('desk-a-test', 'token-p003', 'Pair Guest', '08037777773', '[{"type":"Studio","qty":2}]', 2, null, null, t + 40, t + 42);
+  perform set_config('request.jwt.claims', as_desk, true);
+  one := (select id from desk_requests where token = 'token-p001');
+  r := staff_desk_check_in(one, '[{"type":"Studio","qty":1,"price":25000}]', 2, 0, null, null, false, t + 20);
+  assert r->>'reason' = 'price' and (select status from desk_requests where id = one) = 'waiting', 'never above the list price: ' || r::text;
+  r := staff_desk_check_in(one, '[{"type":"Studio","qty":1,"price":17500}]', 2, 35000, 'cash', null, false, t + 20, 'Regular guest');
+  assert r->>'ok' = 'true' and (r->>'total')::numeric = 35000, 'agreed price: ' || r::text;
+  assert (select agreed_rate = 17500 and discount_reason = 'Regular guest' and discount_by = desk from bookings where id = (r->>'booking_id')::uuid), 'why and who';
+  r := staff_desk_check_in((select id from desk_requests where token = 'token-p002'), '[{"type":"Studio","qty":1,"discount":10}]', 2, 0, null, null, false, t + 30);
+  assert r->>'ok' = 'true' and (r->>'total')::numeric = 36000, 'percent off: ' || r::text;
+  -- the front desk cap still holds here
+  insert into hotel_settings (hotel_id, key, value) values (h, 'DISCOUNT_STAFF_MAX_PERCENT', '10');
+  two := (select id from desk_requests where token = 'token-p003');
+  r := staff_desk_check_in(two, '[{"type":"Studio","qty":2,"discount":25}]', 2, 0, null, null, false, t + 40);
+  assert r->>'reason' = 'discount_limit' and (select status from desk_requests where id = two) = 'waiting', 'capped: ' || r::text;
+  perform set_config('request.jwt.claims', as_mgr, true);
+  r := staff_desk_check_in(two, '[{"type":"Studio","qty":2,"discount":25}]', 2, 60000, 'transfer', null, false, t + 40, 'Company rate');
+  assert r->>'ok' = 'true' and (r->>'total')::numeric = 60000, 'two rooms, a manager: ' || r::text;
+  assert (select count(*) = 2 and bool_and(discount_reason = 'Company rate') from bookings where hotel_id = h and check_in = t + 40), 'both rooms say why';
 
   raise exception 'ALL OK';
 end $$;

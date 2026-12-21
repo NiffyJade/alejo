@@ -106,6 +106,7 @@
       bumpRate: () => { settle(); const sh = mode === 'total' ? share() : null; return sh && sh.bump > 0 ? night4(sh.base + 1) : 0; },
       set: (m, v) => { mode = m; ({ price, percent, total }[m] || percent).value = v == null ? '' : String(v); mirror(); } };
   };
+  window.AlejoPriceBoxes = discountPair;                        // the desk queue (desk-queue.js) uses the same three boxes
   const link = (text, onclick, label) => h('button', { class: 'mlink', type: 'button', text, 'aria-label': label || false, onclick });
   const stamp = (iso) => new Date(iso).toLocaleString('en-GB', { timeZone: ((A.hotel && A.hotel() && A.hotel().timezone) || 'Africa/Lagos'), day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   // one recorded payment, with Undo for whoever may undo it

@@ -168,6 +168,11 @@
     const saved = new Set(rows.kb.map((k) => k.id));                // answers staff chose to keep for future guests
     rows.escalations.forEach((e) => {
       if (!e.guest_id) return;
+      if (e.category === 'unpaid') {                               // checked out automatically while still owing (sql/071): money to collect, not a question
+        put(e.guest_id, { at: e.created_at, r: 'note', x: e.question });
+        if (e.status === 'answered') put(e.guest_id, { at: e.answered_at || e.created_at, r: 'note', x: 'Settled.' });
+        return;
+      }
       put(e.guest_id, { at: e.created_at, r: 'note', x: e.kind && e.kind !== 'question' ? 'Logged as a ' + (e.category ? e.category + ' ' : '') + e.kind + '. Alert sent to the staff group.' : e.status === 'open' ? 'Not in your facts, so the AI held it instead of guessing. Sent to staff, waiting for a reply.' : 'Sent to staff.' });
       if (e.status === 'answered' && e.staff_answer) put(e.guest_id, { at: e.answered_at || e.created_at, r: 'staff', by: 'Staff', x: e.staff_answer });
       if (e.status === 'answered' && e.staff_answer && saved.has('staff-' + e.id)) put(e.guest_id, { at: new Date(new Date(e.answered_at || e.created_at).getTime() + 1).toISOString(), r: 'note', x: 'Saved to Facts as an answer for next time.' });
@@ -186,9 +191,10 @@
       const owner = (open.find((e) => e.assigned_to) || {}).assigned_to || null, chased = open.reduce((n, e) => n + (e.chase_count || 0), 0);
       const kindWhy = { emergency: 'Danger words were used. Staff were alerted at once.', complaint: 'A complaint needs a person. Staff were alerted.', request: 'A request needs a person. Staff were alerted.' };
       const resolvedIn = solved ? Math.max(1, Math.round((new Date(solved.answered_at) - new Date(solved.created_at)) / 60000)) : null;
-      conversations.push({ id: gid, chased, guest: g.name, ch: g.telegram_chat_id ? 'Telegram' : 'Phone', ago: open.length ? ago(open[open.length - 1].created_at) : ago(evs[evs.length - 1].at), waitMins: waitMin, kind: (svcRow && svcRow.kind) || 'question', category: (svcRow && svcRow.category) || null, unread: open.length > 0, status: open.length ? 'needs' : solved ? 'done' : 'ai', resolvedIn,
-        topic: open.length ? 'Asked: ' + open[0].question.slice(0, 70) : lastGuest ? lastGuest.x.slice(0, 70) : 'Conversation', lang: '', suggest: '',
-        owner, why: open.length ? (kindWhy[svcRow.kind] || 'Not in your facts, so the AI held it instead of guessing.') : '', escId: open.length ? open[0].id : null, escIds: open.map((e) => e.id),
+      const asked = open.filter((e) => e.category !== 'unpaid'), owes = open.length > 0 && !asked.length;   // only money is waiting: nothing to reply to
+      conversations.push({ id: gid, money: owes, chased, guest: g.name, ch: g.telegram_chat_id ? 'Telegram' : 'Phone', ago: open.length ? ago(open[open.length - 1].created_at) : ago(evs[evs.length - 1].at), waitMins: waitMin, kind: (svcRow && svcRow.kind) || 'question', category: (svcRow && svcRow.category) || null, unread: open.length > 0, status: open.length ? 'needs' : solved ? 'done' : 'ai', resolvedIn,
+        topic: owes ? open[0].question.slice(0, 70) : asked.length ? 'Asked: ' + asked[0].question.slice(0, 70) : lastGuest ? lastGuest.x.slice(0, 70) : 'Conversation', lang: '', suggest: '',
+        owner, why: owes ? 'They have been checked out. Collect the balance and record the payment, or press Resolve.' : open.length ? (kindWhy[svcRow.kind] || 'Not in your facts, so the AI held it instead of guessing.') : '', escId: asked.length ? asked[0].id : null, escIds: open.map((e) => e.id),
         msgs: evs.map((e) => ({ r: e.r, t: stamp(e.at), x: e.x, by: e.by })), last: evs[evs.length - 1].at });
     });
     rows.escalations.filter((e) => !e.guest_id).forEach((e) => {       // a phone caller's request: no Telegram chat, closed here with Resolve after the call-back
@@ -288,7 +294,7 @@
     desk: {                                                        // guests who filled in the desk form and are waiting to pay (sql/063)
       list: () => call('staff_desk_list', { p_hotel: HOTEL.id }),
       switch: (on) => call('staff_desk_switch', { p_hotel: HOTEL.id, p_on: !!on }),
-      checkIn: (a) => call('staff_desk_check_in', { p_id: a.id, p_rooms: a.rooms, p_nights: a.nights, p_paid: a.paid || 0, p_method: a.method || null, p_room_number: a.room || null, p_check_in_now: !!a.checkInNow, p_check_in: a.checkIn || null }),
+      checkIn: (a) => call('staff_desk_check_in', { p_id: a.id, p_rooms: a.rooms, p_nights: a.nights, p_paid: a.paid || 0, p_method: a.method || null, p_room_number: a.room || null, p_check_in_now: !!a.checkInNow, p_check_in: a.checkIn || null, p_discount_reason: a.discountReason || null }),
       remove: (id) => call('staff_desk_remove', { p_id: id }),
     },
     availability: (ci, co) => rest('rpc/staff_availability', { method: 'POST', body: JSON.stringify({ p_hotel: HOTEL.id, p_check_in: ci, p_check_out: co }) }),
