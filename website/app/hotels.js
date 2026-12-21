@@ -28,7 +28,7 @@
     const m = Math.max(1, Math.round((Date.now() - Date.parse(iso)) / 60000));
     return m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' days ago';
   };
-  const when = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lagos' });
+  const when = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hourCycle: 'h12', timeZone: 'Africa/Lagos' }).replace(/\b[ap]m\b/, (x) => x.toUpperCase());
 
   if (!LIVE) {                                                      // the public sample has no hotels to switch
     $('#hoList').replaceChildren(h('p', { class: 'er-empty', text: 'Sign in with an Alejo admin account to see and switch every hotel.' }));

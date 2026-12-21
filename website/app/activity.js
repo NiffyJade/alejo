@@ -40,7 +40,7 @@
     const g = (t) => Number(p.find((x) => x.type === t).value);
     return new Date(guess.getTime() - (Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute'), g('second')) - guess.getTime())).toISOString();
   };
-  const hhmm = (iso) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: TZ });
+  const hhmm = (iso) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hourCycle: 'h12', timeZone: TZ });
   const dayOf = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: TZ });
   const who2 = (r) => (r.actor ? (r.name || r.actor_name || r.actor.split('@')[0]) : 'Alejo (automatic)');
 

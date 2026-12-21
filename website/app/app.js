@@ -349,8 +349,8 @@
           $('#live').textContent = `Reply sent to ${c.guest.split(' ')[0]}. ${needs().length} still need you.`;
           return;
         }
-        (S.sent[c.id] = S.sent[c.id] || []).push({ r: 'staff', by: LIVE ? (window.Alejo.me.name || 'You') : 'Amaka O.', t: LIVE ? window.Alejo.clock() : '02:32', x: text });
-        if (keep.checked && st === 'needs' && !LIVE) { S.added.push({ id: 'staff-' + c.id, c: 'staff', q: c.topic.replace(/^Asked (about )?/i, '').replace(/^a /, 'A '), a: text, k: [], s: 'staff' }); S.sent[c.id].push({ r: 'note', t: '02:32', x: 'Saved to Facts as an answer for next time.' }); }
+        (S.sent[c.id] = S.sent[c.id] || []).push({ r: 'staff', by: LIVE ? (window.Alejo.me.name || 'You') : 'Amaka O.', t: LIVE ? window.Alejo.clock() : '2:32 AM', x: text });
+        if (keep.checked && st === 'needs' && !LIVE) { S.added.push({ id: 'staff-' + c.id, c: 'staff', q: c.topic.replace(/^Asked (about )?/i, '').replace(/^a /, 'A '), a: text, k: [], s: 'staff' }); S.sent[c.id].push({ r: 'note', t: '2:32 AM', x: 'Saved to Facts as an answer for next time.' }); }
         if (st === 'needs') S.resolved.push(c.id);
         drafts[c.id] = undefined; save(); paint(); $('#live').textContent = `Reply sent to ${c.guest.split(' ')[0]}. ${needs().length} still need you.`;
       } }, 'Send reply');

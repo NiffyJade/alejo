@@ -122,10 +122,11 @@
     /* ---------- the hotel's own time ---------- */
   const parts = (d) => Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d).map((p) => [p.type, p.value]));
   const dayOf = (d) => { const p = parts(d); return p.year + '-' + p.month + '-' + p.day; };
-  const clock = (d) => { const p = parts(d); return p.hour + ':' + p.minute; };
-  const stamp = (iso) => { const d = new Date(iso), today = dayOf(new Date()); return dayOf(d) === today ? clock(d) : new Intl.DateTimeFormat('en-GB', { timeZone: TZ, day: 'numeric', month: 'short' }).format(d) + ', ' + clock(d); };
+  const clock = (d) => { const p = parts(d); return p.hour + ':' + p.minute; };      // 24-hour, for working out (overdue)
+  const shown = (d) => { const p = parts(d), h = Number(p.hour); return (h % 12 || 12) + ':' + p.minute + (h < 12 ? ' AM' : ' PM'); };   // what people read
+  const stamp = (iso) => { const d = new Date(iso), today = dayOf(new Date()); return dayOf(d) === today ? shown(d) : new Intl.DateTimeFormat('en-GB', { timeZone: TZ, day: 'numeric', month: 'short' }).format(d) + ', ' + shown(d); };
   const ago = (iso) => { const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000)); return m < 60 ? Math.max(1, m) + ' min' : m < 1440 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' d'; };
-  const nowInfo = () => { const d = new Date(); return { date: dayOf(d), time: clock(d), label: new Intl.DateTimeFormat('en-GB', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short' }).format(d) + ', ' + clock(d) }; };
+  const nowInfo = () => { const d = new Date(); return { date: dayOf(d), time: clock(d), label: new Intl.DateTimeFormat('en-GB', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short' }).format(d) + ', ' + shown(d) }; };
 
   /* ---------- rows -> the shapes the screens already use ---------- */
   const hue = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
@@ -437,7 +438,7 @@
     deleteAnswer: (id) => rest(hq('knowledge_entries?id=eq.' + encodeURIComponent(id)), { method: 'DELETE', headers: { prefer: 'return=minimal' } }),
     addAnswer: (q, a) => rest('knowledge_entries', { method: 'POST', headers: { prefer: 'return=minimal' }, body: JSON.stringify({ hotel_id: HOTEL.id, id: 'staff-' + (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())), category: 'staff', question: q, answer: a, source: 'staff' }) }),
     take: (ids, name) => rest(hq('escalations?id=in.(' + ids.join(',') + ')&status=eq.open'), { method: 'PATCH', headers: { prefer: 'return=minimal' }, body: JSON.stringify({ assigned_to: name, assigned_at: name ? new Date().toISOString() : null }) }),   // name = null releases it
-    clock: () => clock(new Date()),
+    clock: () => shown(new Date()),
     manage,
     guests: {                                                      // the Guests page and the guest search in New booking (sql/037)
       find: (q) => rest('rpc/staff_find_guests', { method: 'POST', body: JSON.stringify({ p_hotel: HOTEL.id, p_q: q || '', p_limit: 20 }) }),
@@ -531,7 +532,7 @@
     if (!n || !Alejo.live) return;
     const dot = document.createElement('span'), txt = document.createElement('span');
     dot.className = 'live-dot' + (liveState === 'on' ? ' pulse' : ' off');
-    txt.textContent = liveState === 'on' ? 'Live, updated ' + (lastUpdate ? clock(lastUpdate) : '') : 'Reconnecting…';
+    txt.textContent = liveState === 'on' ? 'Live, updated ' + (lastUpdate ? shown(lastUpdate) : '') : 'Reconnecting…';
     n.replaceChildren(dot, txt);
   };
   const doRefresh = async () => {

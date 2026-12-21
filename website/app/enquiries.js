@@ -55,7 +55,7 @@
       kpi('Booked', r.booked, withRooms ? `${pct(r.booked_of_room_enquiries, withRooms)}% of those who asked about rooms` : 'nobody asked about rooms yet'),
       kpi('Answered by Alejo alone', r.answered_alone, `${pct(r.answered_alone, r.enquiries)}% of enquiries`),
       kpi('Needed a person', r.needed_person, r.median_staff_reply_minutes != null ? `staff replied in ${r.median_staff_reply_minutes} min (typical)` : 'no staff replies in this period'),
-      kpi('After hours', r.after_hours, 'started between 21:00 and 08:00'));
+      kpi('After hours', r.after_hours, 'started between 9 PM and 8 AM'));
 
     const steps = [['Sent a message', r.enquiries], ['Asked about rooms or dates', r.asked_rooms], ['Wanted to book', r.wanted_booking], ['Booked', r.booked]];
     const top = Math.max(1, r.enquiries);
@@ -103,8 +103,8 @@
     return [{ convo: 'b', at: at(40), question: 'Do you have a swimming pool?', reply: "I don't have that information. Leave your name and phone number and the front desk will get back to you.", outcome: 'unanswered' },
       { convo: 'a', at: at(200), question: 'What time is check-in?', reply: 'Check-in is from 2 pm and check-out is by 12 noon.', outcome: 'answered' }];
   };
-  const when = (iso) => new Date(iso).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true,
-    timeZone: ((A && A.hotel && A.hotel() && A.hotel().timezone) || 'Africa/Lagos') });
+  const when = (iso) => new Date(iso).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hourCycle: 'h12',
+    timeZone: ((A && A.hotel && A.hotel() && A.hotel().timezone) || 'Africa/Lagos') }).replace(/\b[ap]m\b/, (x) => x.toUpperCase());
   const PAGE = 10;
   let chats = [], shown = PAGE, chatLoad = 0, chatsLoaded = false;
 

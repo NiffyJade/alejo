@@ -152,7 +152,7 @@
   };
   window.AlejoRoomTiles = roomTiles; window.AlejoHasNumbers = (type) => numbersOf(type).length > 0;
   const link = (text, onclick, label) => h('button', { class: 'mlink', type: 'button', text, 'aria-label': label || false, onclick });
-  const stamp = (iso) => new Date(iso).toLocaleString('en-GB', { timeZone: ((A.hotel && A.hotel() && A.hotel().timezone) || 'Africa/Lagos'), day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const stamp = (iso) => new Date(iso).toLocaleString('en-GB', { timeZone: ((A.hotel && A.hotel() && A.hotel().timezone) || 'Africa/Lagos'), day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hourCycle: 'h12' }).replace(/\b[ap]m\b/, (x) => x.toUpperCase());
   // one recorded payment, with Undo for whoever may undo it
   const payRow = (p, undo) => h('div', { class: 'mpay' },
     h('span', {}, `${p.amount < 0 ? 'Refund ' : ''}${FD.naira(Math.abs(p.amount))}`, h('small', { text: [ST.methodName(p.method), p.note].filter(Boolean).map((x) => ' ' + x).join(' ·') })),
@@ -744,7 +744,8 @@
     });
     return c.el;
   };
-  const when = (b) => `${b.start === b.end ? FD.fmtDay(b.start) : FD.fmtDay(b.start) + ' to ' + FD.fmtDay(b.end)}${b.startTime ? ', ' + b.startTime + (b.endTime ? ' to ' + b.endTime : '') : ''}`;
+  const at12 = (t) => { const [h, m] = t.split(':'); return `${h % 12 || 12}:${m} ${h < 12 ? 'AM' : 'PM'}`; };   // "14:00" is read as 2:00 PM
+  const when = (b) => `${b.start === b.end ? FD.fmtDay(b.start) : FD.fmtDay(b.start) + ' to ' + FD.fmtDay(b.end)}${b.startTime ? ', ' + at12(b.startTime) + (b.endTime ? ' to ' + at12(b.endTime) : '') : ''}`;
   const payChip = (b) => (b.amount <= 0 ? ['', ''] : b.paid >= b.amount ? ['pos', 'Paid in full'] : b.paid > 0 ? ['part', 'Paid ' + FD.naira(b.paid)] : ['neg', 'Unpaid']);
 
   // the same three steps as a room: who, when, payment
@@ -1145,7 +1146,7 @@
   const slipFoot = (...lines) => {
     const hotel = (A.hotel && A.hotel()) || {}, me = (A.me && (A.me.name || A.me.email)) || '';
     return h('div', { class: 'slip-foot' }, lines.filter(Boolean).map((t) => h('span', { text: t })),
-      h('span', { text: `Printed ${new Date().toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: hotel.timezone || 'Africa/Lagos' })}${me ? ' by ' + me : ''}` }),
+      h('span', { text: `Printed ${new Date().toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hourCycle: 'h12', timeZone: hotel.timezone || 'Africa/Lagos' }).replace(/\b[ap]m\b/, (x) => x.toUpperCase())}${me ? ' by ' + me : ''}` }),
       h('span', { text: 'Thank you for staying with us.' }));
   };
   const slipNode = (b) => {

@@ -217,7 +217,7 @@
 
   /* ---------- 7. clock and demo request ---------- */
   const clock = $('#lagosTime');
-  const tick = () => { try { clock.textContent = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Lagos', hour: '2-digit', minute: '2-digit' }).format(new Date()) + ' WAT'; } catch (_) { /* keeps "WAT" */ } };
+  const tick = () => { try { clock.textContent = new Intl.DateTimeFormat('en-US', { timeZone: 'Africa/Lagos', hour: 'numeric', minute: '2-digit', hourCycle: 'h12' }).format(new Date()) + ' WAT'; } catch (_) { /* keeps "WAT" */ } };
   if (clock) { tick(); setInterval(tick, 30000); }
 
   const DEMO_URL = 'https://uavlejanscnsvjdxfslh.supabase.co/functions/v1/demo-request';
