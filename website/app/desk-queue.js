@@ -98,7 +98,19 @@
       const panel = h('div', { class: 'mpanel', hidden: true },
         h('div', { class: 'mgrid three' }, field('Agreed total (₦)', d.total), field('Agreed price a night (₦)', d.price), field('Discount (%)', d.percent)),
         h('button', { class: 'mlink', type: 'button', text: 'Use the normal price', onclick: () => open(false) }));
-      return Object.assign(line, { d, button, panel });
+      // room numbers as tiles, for the types that have them; rebuilt when another type is chosen
+      const nos = { el: h('div', {}), type: null, tiles: null, picked: [] };
+      nos.paint = () => {
+        const type = line.type.value;
+        if (nos.type !== type) {
+          nos.type = type; nos.picked.length = 0;
+          nos.tiles = window.AlejoHasNumbers(type) ? window.AlejoRoomTiles({ picked: nos.picked, onChange: () => update(), get: () => ({ type, ci: inDay.value, co: outDay.value, max: Number(line.qty.value) || 0,
+            others: new Set(lines.filter((l) => l !== line && l.type.value === type).flatMap((l) => l.nos.picked)) }) }) : null;
+          nos.el.replaceChildren(...(nos.tiles ? [nos.tiles.el] : []));
+        }
+        if (nos.tiles) nos.tiles.paint();
+      };
+      return Object.assign(line, { d, button, panel, nos });
     });
     const reason = input({ type: 'text', maxlength: '200', autocomplete: 'off' });
     const reasonField = field('Reason for the discount (optional)', reason);
@@ -120,14 +132,14 @@
     };
     let typed = false, wasLater = false;
     const update = () => {
-      lines.forEach((l) => l.d.mirror());                          // the other boxes follow the room, the number of rooms and the nights
+      lines.forEach((l) => { l.d.mirror(); l.nos.paint(); });                          // the other boxes follow the room, the number of rooms and the nights
       const q = quoteNow(), t = q.total, bad = badPrice(q);
       const full = q.rows.reduce((s, r) => s + r.list * r.qty * Math.max(0, nightsN()), 0), off = Math.round((full - t) * 100) / 100;
       if (!typed) paid.value = t && !bad ? String(t) : '';
       const p = Number(paid.value) || 0;
       sum.textContent = bad || (full > 0 ? `Total ${FD.naira(t)}${off > 0 ? ` (${FD.naira(off)} off)` : ''}. ${p >= t ? (p > t ? `${FD.naira(p - t)} more than the total.` : 'Paid in full.') : `Balance ${FD.naira(Math.round((t - p) * 100) / 100)}.`}` : '');
       reasonField.hidden = !(off > 0) || !!bad;
-      roomField.hidden = count() !== 1;
+      roomField.hidden = count() !== 1 || lines.some((l) => l.nos.tiles);
       if (nightsN() > 0) len = nightsN();
       const later = isDay(inDay.value) && inDay.value > today;      // arriving later is booked, not checked in
       if (later) now.checked = false; else if (wasLater) now.checked = true;      // back to today: ticked again
@@ -155,12 +167,15 @@
         const v = l.d.value(), bump = l.d.bump(), o = { type: l.type.value, qty: (Number(l.qty.value) || 0) - bump };
         if (v !== '') o[l.d.mode() === 'price' ? 'price' : 'discount'] = Number(v);
         // an agreed total that does not split evenly: some rooms of the line pay one kobo more for the stay
-        return bump > 0 ? [o, Object.assign({}, o, { qty: bump, price: l.d.bumpRate() })].filter((x) => x.qty > 0) : [o];
+        const parts = bump > 0 ? [o, Object.assign({}, o, { qty: bump, price: l.d.bumpRate() })].filter((x) => x.qty > 0) : [o];
+        let used = 0;                                              // the chosen numbers are dealt out over the parts, one a room
+        return parts.map((p) => { const mine = l.nos.picked.slice(used, used + p.qty); used += p.qty; return mine.length ? Object.assign({}, p, { numbers: mine }) : p; });
       });
+      const chosen = lines.flatMap((l) => l.nos.picked);
       go.disabled = true;
       try {
         await A.manage.desk.checkIn({ id: g.id, rooms, nights: nightsN(), checkIn: inDay.value, discountReason: reason.value.trim(),
-          paid: Number(paid.value) || 0, method: method.value, room: count() === 1 ? room.value.trim() : '', checkInNow: now.checked });
+          paid: Number(paid.value) || 0, method: method.value, room: count() === 1 ? (lines.some((l) => l.nos.tiles) ? chosen[0] || '' : room.value.trim()) : '', checkInNow: now.checked });
         dlg.close();
         say(`${g.name} is ${now.checked ? 'checked in' : 'booked'}.`);
         drawn = ''; refresh();
@@ -168,11 +183,12 @@
       } catch (x) {
         err.textContent = x.message;
         go.disabled = false;
+        if (x.reason === 'room_taken') { await A.refresh(); update(); }
         if (x.reason === 'desk_gone') { drawn = ''; refresh(); }
       }
     } },
       h('p', {}, h('b', { text: g.name }), ` · ${g.phone} · number ${g.no}`),
-      lines.map((l) => [h('div', { class: 'mgrid' }, field('Room type', l.type), field('How many', l.qty)), h('div', { class: 'mroom-opts' }, l.button), l.panel]),
+      lines.map((l) => [h('div', { class: 'mgrid' }, field('Room type', l.type), field('How many', l.qty)), l.nos.el, h('div', { class: 'mroom-opts' }, l.button), l.panel]),
       h('div', { class: 'mgrid' }, field('Check in', inDay), field('Check out', outDay)),
       stayNote,
       sum,

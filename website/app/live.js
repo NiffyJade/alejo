@@ -106,7 +106,7 @@
       rest(hq('bookings?select=*&order=check_in.desc&limit=1000')),
       rest(hq('escalations?select=*&order=created_at.desc&limit=500')),
       rest(hq('messages?select=guest_id,direction,text,created_at&guest_id=not.is.null&order=created_at.desc&limit=1000')),   // people who have not booked yet are counted on the Enquiries page, not shown as conversations
-      rest(hq('room_types?select=name,nightly_rate,total_rooms,active,description')),
+      rest(hq('room_types?select=name,nightly_rate,total_rooms,active,description,room_numbers')),
       rest(hq('knowledge_entries?select=id,category,question,answer,source&limit=1000')),
       rest(hq('hotel_settings?select=key,value&limit=500')),
       rest(hq('booking_payments?select=id,booking_id,amount,method,note,recorded_by,batch_id,created_at&order=created_at.asc&limit=5000')),
@@ -218,7 +218,7 @@
     const kb = rows.kb.map((e) => ({ id: e.id, c: e.category, q: e.question, a: e.answer, k: KEYS(e.answer), s: e.source === 'staff' ? 'staff' : 'seed' }));
 
     Object.assign(FD, { NOW: nowInfo(), RATES, bookings, byGuest, conversations, staff: [],
-      roomTypes: rows.rooms.filter((r) => r.active !== false).map((r) => ({ name: r.name, rate: Number(r.nightly_rate) || 0, total: r.total_rooms })),
+      roomTypes: rows.rooms.filter((r) => r.active !== false).map((r) => ({ name: r.name, rate: Number(r.nightly_rate) || 0, total: r.total_rooms, numbers: r.room_numbers || [] })),
       roomTypesAll: rows.rooms.map((r) => ({ name: r.name, rate: Number(r.nightly_rate) || 0, total: r.total_rooms, active: r.active !== false, description: r.description || '' }))
         .sort((a, b) => a.rate - b.rate || a.name.localeCompare(b.name)),
       blocks: (rows.blocks || []).map((k) => ({ id: k.id, type: k.room_type, rooms: k.rooms, start: k.start_date, end: k.end_date, reason: k.reason || '' })) });

@@ -107,6 +107,50 @@
       set: (m, v) => { mode = m; ({ price, percent, total }[m] || percent).value = v == null ? '' : String(v); mirror(); } };
   };
   window.AlejoPriceBoxes = discountPair;                        // the desk queue (desk-queue.js) uses the same three boxes
+
+  /* Room numbers as tiles (sql/072): tap to give one, tap again to take it back. get() says what is wanted right now:
+     { type, ci, co, max, others (numbers already chosen elsewhere on this form), exceptId (the stay being edited) }.
+     picked is the list of chosen numbers, kept up to date in place. A number that becomes taken is dropped. */
+  const numbersOf = (type) => ((FD.roomTypes.find((r) => r.name === type) || FD.roomTypesAll && FD.roomTypesAll.find((r) => r.name === type) || {}).numbers) || [];
+  const first = (name) => String(name || '').trim().split(/\s+/)[0] || 'Guest';
+  const roomTiles = ({ get, picked, onChange }) => {
+    const count = h('small', { class: 'rp-count', 'aria-live': 'polite' }), grid = h('div', { class: 'rp-grid' }), hint = h('small', { class: 'mhint' });
+    const el = h('div', { class: 'rp', role: 'group', 'aria-label': 'Room numbers' }, h('div', { class: 'rp-h' }, h('b', { text: 'Room number' }), count), grid, hint);
+    const tiles = new Map();
+    const paint = () => {
+      const w = get();
+      let list = ST.roomState(numbersOf(w.type), FD.bookings, w.ci, w.co, w.exceptId);
+      picked.forEach((no) => { if (!list.some((x) => x.no === no)) list = list.concat({ no, taken: false, leaving: '' }); });   // typed before the list existed
+      const others = w.others || new Set();
+      for (let i = picked.length - 1; i >= 0; i -= 1) { const x = list.find((y) => y.no === picked[i]); if (x.taken || others.has(x.no)) picked.splice(i, 1); }
+      picked.splice(Math.max(0, w.max));
+      for (const [no, t] of tiles) if (!list.some((x) => x.no === no)) { t.btn.remove(); tiles.delete(no); }
+      for (const x of list) {
+        let t = tiles.get(x.no);
+        if (!t) {
+          const state = h('small', {}), btn = h('button', { class: 'rp-no', type: 'button', onclick: () => {
+            const i = picked.indexOf(x.no), most = get().max;
+            if (i >= 0) picked.splice(i, 1);
+            else if (picked.length < most) picked.push(x.no);
+            else if (most === 1) picked.splice(0, 1, x.no);
+            else { hint.textContent = `${most} chosen already: tap one to let it go first.`; return; }
+            hint.textContent = ''; paint(); if (onChange) onChange();
+          } }, h('b', { text: x.no }), state);
+          t = { btn, state }; tiles.set(x.no, t); grid.append(btn);
+        }
+        const on = picked.includes(x.no), elsewhere = others.has(x.no), off = x.taken || elsewhere;
+        const word = on ? 'Chosen' : x.taken ? first(x.guest) : elsewhere ? 'Chosen above' : x.leaving ? 'Leaving' : 'Free';
+        t.btn.disabled = off; t.btn.classList.toggle('on', on); t.btn.classList.toggle('taken', off);
+        t.btn.setAttribute('aria-pressed', String(on));
+        t.btn.setAttribute('aria-label', `Room ${x.no}, ${x.taken ? 'taken by ' + x.guest : word.toLowerCase()}`);
+        t.state.textContent = word;
+      }
+      const free = list.filter((x) => !x.taken).length;
+      count.textContent = `${free} of ${list.length} free` + (w.max > 1 ? ` · ${picked.length} of ${w.max} chosen` : '');
+    };
+    return { el, paint };
+  };
+  window.AlejoRoomTiles = roomTiles; window.AlejoHasNumbers = (type) => numbersOf(type).length > 0;
   const link = (text, onclick, label) => h('button', { class: 'mlink', type: 'button', text, 'aria-label': label || false, onclick });
   const stamp = (iso) => new Date(iso).toLocaleString('en-GB', { timeZone: ((A.hotel && A.hotel() && A.hotel().timezone) || 'Africa/Lagos'), day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   // one recorded payment, with Undo for whoever may undo it
@@ -439,7 +483,7 @@
       let line = null;
       const lineNights = () => (Math.floor(Number(nights.value)) >= 1 ? Math.floor(Number(nights.value)) : Math.floor(Number(f.nights.value)) || 0);
       const d = discountPair(() => listOf(type), () => render(), undefined, undefined, lineNights, () => (line ? line.qty : 1));
-      line = { type, qty: 1, nights, arrives, d, head: h('b', {}), priceNote: h('small', {}), datesNote: h('small', { class: 'mhint' }), warn: h('small', { class: 'nb-warn' }), count: h('span', {}) };
+      line = { type, qty: 1, nights, arrives, d, picked: [], stay: ['', ''], head: h('b', {}), priceNote: h('small', {}), datesNote: h('small', { class: 'mhint' }), warn: h('small', { class: 'nb-warn' }), count: h('span', {}) };
       // rare cases stay out of sight until asked for; closing one puts the room back on the booking's dates or the normal price
       const datesBtn = link('Different dates', () => line.setDates(true), `Different dates for ${type}`);
       const priceBtn = link('Change price', () => line.setPrice(true), `Change the price of ${type}`);
@@ -456,6 +500,8 @@
       line.el = h('div', { class: 'nb-line' },
         h('div', { class: 'nb-line-h' }, h('div', {}, line.head, line.priceNote), line.count),
         line.warn,
+        (line.tiles = numbersOf(type).length ? roomTiles({ picked: line.picked, onChange: () => render(), get: () => ({ type, ci: line.stay[0], co: line.stay[1], max: line.qty,
+          others: new Set(lines.filter((l) => l !== line && l.type === type && l.stay[0] < line.stay[1] && l.stay[1] > line.stay[0]).flatMap((l) => l.picked)) }) }) : null) && line.tiles.el,
         h('div', { class: 'mroom-opts' }, datesBtn, priceBtn, line.split, line.drop),
         datesPanel, pricePanel);
       nights.addEventListener('input', () => render());
@@ -581,10 +627,11 @@
         const max = r.ci >= t0 && free != null ? Math.min(MAX_QTY, free) : MAX_QTY;
         l.count.replaceChildren(...(two ? [stepper(`${l.type} rooms on this line`, l.qty, () => { if (l.qty > 1) l.qty -= 1; else l.remove(); render(); }, () => { l.qty += 1; render(); }, l.qty >= max)] : []));
         l.drop.hidden = !two;
+        l.stay = [r.ci, r.co]; if (l.tiles) l.tiles.paint();
         l.split.hidden = !l.isOpen() || (two && ofType(l.type)[0] !== l);   // only for someone already changing dates or price
       });
       reasonField.hidden = !q.rows.some((r) => r.ok && r.rate < r.list);
-      roomField.hidden = q.rooms > 1;                              // with several rooms, each number is set on its own stay
+      roomField.hidden = q.rooms > 1 || lines.some((l) => l.tiles);   // numbers are chosen as tiles with the room (step 2); the typed box is for types without them
 
       total.replaceChildren(h('small', { text: 'Total' }), h('strong', { text: FD.naira(q.total) }),
         h('ul', {}, q.rows.map((r) => h('li', {}, h('span', { text: `${r.qty} × ${r.type}, ${plural(r.nights, 'night', 'nights')}${r.own && r.ci && r.co ? `, ${range(r.ci, r.co)}` : ''}${r.rate < r.list ? `, ${pct(r.percent)}% off` : ''}` }), h('b', { text: FD.naira(r.total) })))));
@@ -623,7 +670,9 @@
         if (l.arrives.value !== '') o.check_in = l.arrives.value;
         if (v !== '') o[l.d.mode() === 'price' ? 'price' : 'discount'] = Number(v);
         // an agreed total that does not split evenly: some rooms of the line pay one kobo more for the stay
-        return bump > 0 ? [o, Object.assign({}, o, { qty: bump, price: l.d.bumpRate() })].filter((x) => x.qty > 0) : [o];
+        const parts = bump > 0 ? [o, Object.assign({}, o, { qty: bump, price: l.d.bumpRate() })].filter((x) => x.qty > 0) : [o];
+        let used = 0;                                              // the chosen numbers are dealt out over the parts, one a room
+        return parts.map((p) => { const mine = l.picked.slice(used, used + p.qty); used += p.qty; return mine.length ? Object.assign({}, p, { numbers: mine }) : p; });
       });
       const here = f.now.checked && !nowRow.hidden, gone = f.left.checked && !leftRow.hidden;
       if (q.rows.some((r) => r.ci && r.ci < t0) && !here && !gone) throw new Error('This stay began before today. Switch on "Check them in now" or "They have already left", or choose a later day.');
@@ -633,10 +682,11 @@
       let r;
       try {
         r = q.rooms === 1
-          ? await A.manage.create(Object.assign(base, { type: rooms[0].type, room: f.room.value, discount: rooms[0].discount || 0, price: rooms[0].price }))
+          ? await A.manage.create(Object.assign(base, { type: rooms[0].type, room: lines[0].tiles ? lines[0].picked[0] || '' : f.room.value, discount: rooms[0].discount || 0, price: rooms[0].price }))
           : await A.manage.createGroup(Object.assign(base, { rooms }));
       } catch (x) {
         if (x.reason === 'sold_out') { freeCache.clear(); if (q.rooms > 1) x.message += ' Nothing was booked.'; render(); }
+        if (x.reason === 'room_taken') { await A.refresh(); render(); x.message += ' Nothing was booked: choose another number.'; }
         throw x;
       }
       saved();
@@ -958,7 +1008,10 @@
     // room number
     const room = input({ type: 'text', maxlength: 20, autocomplete: 'off', value: b.roomNo, 'aria-label': 'Room number', placeholder: 'Room number' });
     const saveRoom = h('button', { class: 'btn line', type: 'button', text: 'Save room', disabled: b.status === 'checked_out' });
-    saveRoom.addEventListener('click', () => run(saveRoom, err, async () => { await A.manage.room(b.id, room.value); await after(room.value.trim() ? `Room ${room.value.trim()} saved.` : 'Room number cleared.'); }));
+    const mine = b.roomNo ? [b.roomNo] : [];
+    const picker = b.status !== 'checked_out' && numbersOf(b.type).length ? roomTiles({ picked: mine, get: () => ({ type: b.type, ci: b.in, co: b.out, max: 1, exceptId: b.id }) }) : null;
+    if (picker) picker.paint();
+    saveRoom.addEventListener('click', () => run(saveRoom, err, async () => { const no = (picker ? mine[0] || '' : room.value).trim(); await A.manage.room(b.id, no); await after(no ? `Room ${no} saved.` : 'Room number cleared.'); }));
 
     // payments
     const amount = input({ type: 'number', step: 'any', inputmode: 'decimal', 'aria-label': 'Amount in naira', placeholder: 'Amount (₦)' });
@@ -1055,7 +1108,7 @@
       upgradeBox,
       together,
       discountBox,
-      h('div', { class: 'msec' }, h('h3', { text: 'Room number' }), h('div', { class: 'mact' }, room, saveRoom)),
+      h('div', { class: 'msec' }, h('h3', { text: 'Room number' }), picker ? [picker.el, h('div', { class: 'mact' }, saveRoom)] : h('div', { class: 'mact' }, room, saveRoom)),
       h('div', { class: 'msec' }, h('h3', { text: 'Payments' }),
         web && web.text ? h('p', { class: 'sd-note ' + (web.confirmed ? 'info' : 'warn') }, web.text,
           web.proof && !web.confirmed ? h('a', { href: web.proof, target: '_blank', rel: 'noopener noreferrer', text: ' Open the receipt (' + web.proof.split('/')[2] + ')' }) : null) : null,
@@ -1233,6 +1286,29 @@
   $('#bnew').hidden = false;
   $('#blocksSec').hidden = !A.can('manager');                           // blocking rooms is a manager's call
   $('#bnew').addEventListener('click', () => openNew());
+
+  // every room number and who has it tonight; a taken one opens that stay
+  const openRooms = () => {
+    const ci = today(), co = addDays(ci, 1);
+    const groups = FD.roomTypes.filter((r) => (r.numbers || []).length).map((r) => {
+      const list = ST.roomState(r.numbers, FD.bookings, ci, co);
+      const loose = FD.bookings.filter((b) => b.type === r.name && !b.roomNo && (b.status === 'booked' || b.status === 'checked_in') && b.in < co && b.out > ci).length;
+      const free = list.filter((x) => !x.taken).length;
+      return { r, list, loose, free };
+    });
+    const sum = (k) => groups.reduce((s, g) => s + g[k], 0), all = groups.reduce((s, g) => s + g.list.length, 0), loose = sum('loose');
+    show('Rooms tonight',
+      h('p', { class: 'mhint', text: `${sum('free')} of ${all} room numbers are free.` + (loose ? ` ${loose} ${loose === 1 ? 'stay has' : 'stays have'} no room number yet.` : '') }),
+      ...groups.map((g) => h('div', { class: 'rp' },
+        h('div', { class: 'rp-h' }, h('b', { text: g.r.name }), h('small', { class: 'rp-count', text: `${g.free} of ${g.list.length} free` + (g.loose ? ` · ${g.loose} without a number` : '') })),
+        h('div', { class: 'rp-grid' }, g.list.map((x) => {
+          const word = x.taken ? first(x.guest) + (x.status === 'booked' ? ' (due)' : '') : x.leaving ? 'Leaving' : 'Free';
+          return h('button', { class: 'rp-no' + (x.taken ? ' busy' : ''), type: 'button', disabled: !x.id, 'aria-label': `Room ${x.no}, ${x.taken ? (x.status === 'booked' ? 'due: ' : 'taken by ') + x.guest : word.toLowerCase()}`,
+            onclick: () => openStay(x.id) }, h('b', { text: x.no }), h('small', { text: word }));
+        })))));
+  };
+  const roomsBtn = $('#brooms');
+  if (roomsBtn) { roomsBtn.hidden = !FD.roomTypes.some((r) => (r.numbers || []).length); roomsBtn.addEventListener('click', openRooms); }
   $('#bblock').addEventListener('click', openBlock);
   // the stay panel (drawn by app.js) has three real buttons: check in, check out, and the full stay dialog (room, payments, cancel)
   $('#bdetail').addEventListener('click', async (e) => {

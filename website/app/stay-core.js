@@ -181,6 +181,16 @@
   // the selection must always be a stay that is on screen: keep it if it still is, else the first one
   const keepSelection = (ids, current) => (ids.includes(current) ? current : ids[0] || null);
 
-  const api = { SHELVES, shelf, newest, todayFirst, STEPS, primary, pay, addDays, nightsBetween, discounted, quote, needs, slipLines, slipShared, group, money, canUndo, methodName, paidWith, website, note, steps, neighbour, keepSelection, deadlineMinutes, minutesOf, overdue, GRACE };
+  // Which of a type's room numbers can be given for [ci, co). Taken: a booked or checked-in stay holds it on one of those nights (the same
+  // rule as the database). leaving: free for these nights, but the guest before has not left yet.
+  const roomState = (numbers, bookings, ci, co, exceptId) => (numbers || []).map((no) => {
+    const here = (bookings || []).filter((b) => b.roomNo === no && b.id !== exceptId && (b.status === 'booked' || b.status === 'checked_in'));
+    const clash = ci && co ? here.find((b) => b.in < co && b.out > ci) : null;
+    if (clash) return { no, taken: true, guest: clash.guest, id: clash.id, status: clash.status, until: clash.out };
+    const before = here.find((b) => b.status === 'checked_in' && b.out <= ci);
+    return { no, taken: false, leaving: before ? before.guest : '', id: before ? before.id : '' };
+  });
+
+  const api = { roomState, SHELVES, shelf, newest, todayFirst, STEPS, primary, pay, addDays, nightsBetween, discounted, quote, needs, slipLines, slipShared, group, money, canUndo, methodName, paidWith, website, note, steps, neighbour, keepSelection, deadlineMinutes, minutesOf, overdue, GRACE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.AlejoStay = api;
 })(typeof window !== 'undefined' ? window : globalThis);

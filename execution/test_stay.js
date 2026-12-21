@@ -135,5 +135,19 @@ eq('today first: arrivals (newest booking on top), in house, coming up, then che
 ].sort(S.todayFirst(T, () => false)).map((x) => x.id), ['just-booked', 'early', 'house', 'later', 'new-done', 'old-done']);
 eq('newest booking sorts by when it was made, not by check-in', [L({ id: 'a', in: T, created: '2026-11-01T08:00:00Z' }), L({ id: 'b', in: '2026-12-30', created: '2026-11-24T08:00:00Z' })].sort(S.newest).map((x) => x.id), ['b', 'a']);
 
+// room numbers: who holds which on the nights asked for
+const RB = [
+  { id: 'a', roomNo: '221', status: 'checked_in', in: '2026-11-23', out: '2026-11-26', guest: 'Ada Obi' },
+  { id: 'b', roomNo: '222', status: 'booked', in: '2026-11-26', out: '2026-11-28', guest: 'Bola Ade' },
+  { id: 'c', roomNo: '223', status: 'checked_out', in: '2026-11-23', out: '2026-11-26', guest: 'Chi Eze' },
+  { id: 'd', roomNo: '224', status: 'checked_in', in: '2026-11-22', out: T, guest: 'Dee Dan' },
+];
+const rs = (ci, co, skip) => S.roomState(['221', '222', '223', '224'], RB, ci, co, skip).map((x) => x.taken ? 'taken:' + x.guest : x.leaving ? 'leaving:' + x.leaving : 'free');
+eq('tonight: the guest in house holds it, a later booking and a finished stay do not, a guest due out is leaving', rs(T, '2026-11-25'), ['taken:Ada Obi', 'free', 'free', 'leaving:Dee Dan']);
+eq('a longer stay meets the later booking', rs(T, '2026-11-27'), ['taken:Ada Obi', 'taken:Bola Ade', 'free', 'leaving:Dee Dan']);
+eq('arriving the day a guest in house leaves is allowed, and says they are leaving', rs('2026-11-26', '2026-11-27')[0], 'leaving:Ada Obi');
+eq('a stay does not block itself', rs(T, '2026-11-25', 'a')[0], 'free');
+eq('no numbers, no tiles', S.roomState(undefined, RB, T, '2026-11-25'), []);
+
 console.log(`\n${n - fails}/${n} passed`);
 process.exit(fails ? 1 : 0);
