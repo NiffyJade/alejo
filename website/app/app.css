@@ -1363,7 +1363,10 @@ html { scroll-padding-top: calc(var(--topbar) + 12px); }             /* "See who
   .tile b { font-size: 20px; overflow-wrap: anywhere; }
 }
 
-.list .tabs { max-width: calc(100% - 32px); }                             /* its side margins pushed it past the inbox */
+.list .tabs { max-width: calc(100% - 32px); }
+.list .tabs { gap: 0; padding: 3px; }                                                       /* four tabs (Needs you, All, Phone, Website) fit the list without scrolling */
+.list .tabs .tab { padding: 0 7px; font-size: 14px; }
+.list .tabs .tab .n { margin-left: 4px; }                             /* its side margins pushed it past the inbox */
 .ac-people th, .ac-people td { padding-left: 6px; padding-right: 6px; }   /* all nine columns fit on a 1280px laptop */
 @media (max-width: 420px) {
   /* on a narrow phone the money column wraps, so the guest's name keeps its room */

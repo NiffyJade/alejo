@@ -2,7 +2,7 @@
 const fs = require('fs'), path = require('path'), assert = require('assert');
 const src = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'web-guest', 'index.ts'), 'utf8');
 const pure = src.split('// ---- pure:start')[1].split('// ---- pure:end')[0].replace(/^[^\n]*\n/, '');
-const F = new Function(pure + '; return { knowledgeText, roomPrices, roomLabels, pictureNames, wantedPictures, cleanHistory, buildMessages, parseModel, availabilityText, decide, contactFrom, bookingArgs, validStay, clip, outcome, askedRooms, asksToBook };')();
+const F = new Function(pure + '; return { knowledgeText, roomPrices, roomLabels, pictureNames, wantedPictures, cleanHistory, buildMessages, parseModel, availabilityText, decide, contactFrom, bookingArgs, validStay, clip, outcome, askedRooms, asksToBook, dayIn, asksFree, namedRooms, priceReply, addDay, fixStay };')();
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log('ok', name); };
 const ctx = { today: '2026-12-07', phone: '0800 111', availability: null };
@@ -116,6 +116,76 @@ test('price and availability questions about rooms bring the button too, other q
   const names = ['Studio Apartment', 'Standard Room'];
   for (const m of ['do u have the studio apartment', 'how much is a standard room', 'what is the price of your rooms', 'Do you have Studio Apartment?', 'rate per night please', 'is there a suite', 'how much is the studio']) assert.ok(F.asksToBook(m, names), m);
   for (const m of ['how much is late checkout', 'how much is room service', 'do you have a pool', 'do you have wifi', 'do the rooms have air conditioning', 'how many people can stay in a room', 'what time is checkout']) assert.ok(!F.asksToBook(m, names), m);
+});
+
+// the real question from Dee Rocket's website chat on 22 Dec 2026, which the model gave up on
+const PRICES = { 'Studio Apartment': 30750, 'Delad Deluxe': 41750, 'Delad High Deluxe': 51750, 'Charlet One': 120000, 'Delad Suite': 70000 };
+test('a single day in the visitor\'s own words is found; none or several are not', () => {
+  const d = (m) => F.dayIn(m, '2026-12-22');     // a Tuesday
+  assert.strictEqual(d('And are you fully booked for the 25th?'), '2026-12-25');
+  assert.strictEqual(d('free on 25 Dec'), '2026-12-25'); assert.strictEqual(d('any room dec 26th'), '2026-12-26'); assert.strictEqual(d('on the 25th of December'), '2026-12-25');
+  assert.strictEqual(d('anything tonight'), '2026-12-22'); assert.strictEqual(d('rooms tomorrow?'), '2026-12-23');
+  assert.strictEqual(d('friday please'), '2026-12-25'); assert.strictEqual(d('tuesday'), '2026-12-22');
+  assert.strictEqual(d('the 3rd'), '2027-01-03', 'a day already gone this month means next month');
+  assert.strictEqual(d('5 Jan'), '2027-01-05', 'a month already gone means next year');
+  assert.strictEqual(d('the 22nd'), '2026-12-22', 'today counts');
+  assert.strictEqual(d('from the 25th to the 28th'), null); assert.strictEqual(d('how much is the studio'), null); assert.strictEqual(d('I need 5 rooms'), null);
+  assert.strictEqual(d('the 31st of Feb'), null); assert.strictEqual(d(''), null); assert.strictEqual(d(null), null);
+});
+test('questions about a room being free or full are recognised', () => {
+  for (const m of ['are you fully booked for the 25th?', 'is the studio free', 'any room available tomorrow', 'do you have space', 'do u have studio on friday']) assert.ok(F.asksFree(m), m);
+  for (const m of ['how much is the studio', 'what time is checkout', 'where are you']) assert.ok(!F.asksFree(m), m);
+});
+test('the rooms a visitor names are found by name or main word, and only those', () => {
+  assert.deepStrictEqual(F.namedRooms('How much is your studio room?', PRICES, {}), ['Studio Apartment']);
+  assert.deepStrictEqual(F.namedRooms('Studio, Delad Deluxe and high deluxe', PRICES, {}), ['Studio Apartment', 'Delad Deluxe', 'Delad High Deluxe']);
+  assert.deepStrictEqual(F.namedRooms('how much is a room', PRICES, {}), []);
+  assert.deepStrictEqual(F.namedRooms('the apartment please', PRICES, {}), [], 'a word every room shares names none');
+  assert.deepStrictEqual(F.namedRooms('the chalet one', PRICES, { 'charlet one': 'The Chalet One' }), ['Charlet One'], 'the website name counts too');
+});
+test('a price question is answered straight from the room prices', () => {
+  assert.strictEqual(F.priceReply('How much is your studio room?', PRICES, {}), 'Studio Apartment is ₦30,750 a night. Tell me your dates and I will check which rooms are free.');
+  assert.strictEqual(F.priceReply('how much is the studio and the delad deluxe', PRICES, {}), 'Studio Apartment is ₦30,750 a night. Delad Deluxe is ₦41,750 a night. Delad High Deluxe is ₦51,750 a night. Tell me your dates and I will check which rooms are free.');
+  assert.strictEqual(F.priceReply('is the studio nice', PRICES, {}), null, 'no price asked');
+  assert.strictEqual(F.priceReply('how much is a room', PRICES, {}), null, 'no room named');
+  assert.strictEqual(F.priceReply('how much is the suite', { Suite: null }, {}), null, 'no price known');
+});
+test('asked about particular rooms on a date, the answer says whether each is free', () => {
+  const rows = [{ room_type: 'Studio Apartment', available_rooms: 0 }, { room_type: 'Delad Deluxe', available_rooms: 2 }];
+  const both = F.availabilityText(rows, PRICES, '2026-12-25', '2026-12-26', {}, ['Studio Apartment']);
+  assert.strictEqual(both, 'For Fri 25 Dec to Sat 26 Dec (1 night):\n• Studio Apartment: fully booked\nStill free:\n• Delad Deluxe: ₦41,750 a night, ₦41,750 in all');
+  const free = F.availabilityText(rows, PRICES, '2026-12-25', '2026-12-26', {}, ['Delad Deluxe']);
+  assert.strictEqual(free, 'For Fri 25 Dec to Sat 26 Dec (1 night):\n• Delad Deluxe: ₦41,750 a night, ₦41,750 in all');
+  assert.ok(/^Free /.test(F.availabilityText(rows, PRICES, '2026-12-25', '2026-12-26', {}, [])), 'no room named: the usual list');
+});
+test('a model that gave up still leaves the code able to answer, and the chat is counted answered', () => {
+  const gaveUp = { can_answer: false, notify_staff: false, kind: 'question', wants_booking: false, check_in: null, check_out: null, answer: '' };
+  assert.ok(F.decide(gaveUp, ctx).ask_contact, 'the model alone asks for a number');
+  assert.strictEqual(F.outcome(gaveUp, { availability: null, photos: [], priced: true }), 'answered');
+  assert.strictEqual(F.outcome(null, { availability: null, photos: [], priced: true }), 'answered');
+  assert.strictEqual(F.outcome(null, { availability: null, photos: [] }), 'unanswered');
+});
+test('the prompt tells the model dates are looked up, not guessed', () => {
+  assert.ok(/looked up by the system/.test(F.buildMessages({ hotelName: 'H', knowledge: '', prices: {}, labels: {}, pictures: [], today: '2026-12-22', history: [], message: 'x' })[0].content));
+});
+
+test('a date the model got wrong or missed is put right from the visitor\'s own words', () => {
+  const today = '2026-12-22', msg = 'How much is your studio room? And are you fully booked for the 25th?';
+  const gaveUp = { can_answer: false, notify_staff: false, kind: 'question', check_in: null, check_out: null, answer: '' };
+  assert.deepStrictEqual([F.fixStay(gaveUp, msg, today).check_in, F.fixStay(gaveUp, msg, today).check_out], ['2026-12-25', '2026-12-26'], 'missed');
+  const wrong = Object.assign({}, gaveUp, { check_in: '2027-01-25', check_out: '2027-01-26' });   // what the live model said
+  assert.deepStrictEqual([F.fixStay(wrong, msg, today).check_in, F.fixStay(wrong, msg, today).check_out], ['2026-12-25', '2026-12-26'], 'misread');
+  const two = Object.assign({}, gaveUp, { check_in: '2027-01-25', check_out: '2027-01-27' });
+  assert.strictEqual(F.fixStay(two, 'rooms for the 25th, 2 nights', today).check_out, '2026-12-27', 'nights stay');
+  const right = Object.assign({}, gaveUp, { check_in: '2026-12-25', check_out: '2026-12-28' });
+  assert.strictEqual(F.fixStay(right, 'the 25th for 3 nights', today), right, 'a right date is left alone');
+  assert.strictEqual(F.fixStay(wrong, 'from the 25th to the 28th', today), wrong, 'two days: the model decides');
+  assert.strictEqual(F.fixStay(wrong, 'tonight and the 25th', today), wrong);
+  assert.strictEqual(F.fixStay(gaveUp, 'is the pool open on the 25th', today), gaveUp, 'not about rooms and no date from the model: untouched');
+  const staff = Object.assign({}, gaveUp, { notify_staff: true, kind: 'request' });
+  assert.strictEqual(F.fixStay(staff, msg, today), staff, 'a request for staff is not turned into a date check');
+  assert.strictEqual(F.fixStay(null, msg, today).check_in, '2026-12-25', 'no model at all');
+  assert.strictEqual(F.fixStay(null, 'hello', today), null);
 });
 
 console.log(n + ' tests passed');

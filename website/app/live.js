@@ -198,16 +198,31 @@
         owner, why: owes ? 'They have been checked out. Collect the balance and record the payment, or press Resolve.' : open.length ? (kindWhy[svcRow.kind] || 'Not in your facts, so the AI held it instead of guessing.') : '', escId: asked.length ? asked[0].id : null, escIds: open.map((e) => e.id),
         msgs: evs.map((e) => ({ r: e.r, t: stamp(e.at), x: e.x, by: e.by })), last: evs[evs.length - 1].at });
     });
-    rows.escalations.filter((e) => !e.guest_id).forEach((e) => {       // a phone caller's request: no Telegram chat, closed here with Resolve after the call-back
-      const isOpen = e.status === 'open', at = isOpen ? e.created_at : (e.answered_at || e.created_at);
-      conversations.push({ id: 'esc-' + e.id, guest: e.caller_name || 'Phone caller', ch: 'Phone', phone: e.caller_phone || '', ago: ago(isOpen ? e.created_at : at), waitMins: isOpen ? Math.max(0, Math.round((Date.now() - new Date(e.created_at).getTime()) / 60000)) : null,
-        kind: e.kind || 'question', category: e.category || null, owner: e.assigned_to || null, unread: isOpen, status: isOpen ? 'needs' : 'done',
-        resolvedIn: !isOpen && e.answered_at ? Math.max(1, Math.round((new Date(e.answered_at) - new Date(e.created_at)) / 60000)) : null,
-        topic: (e.kind && e.kind !== 'question' ? 'Phone: ' : 'Asked by phone: ') + e.question.slice(0, 70), lang: '', suggest: '',
-        why: isOpen ? 'Call them back' + (e.caller_phone ? ' on ' + e.caller_phone : '') + ', then press Resolve.' : '', escId: null, escIds: isOpen ? [e.id] : [],
-        msgs: [{ r: 'note', t: stamp(e.created_at), x: 'Phone call' + (e.caller_phone ? ' from ' + e.caller_phone : '') + '.' }, { r: 'guest', t: stamp(e.created_at), x: e.question },
-          { r: 'note', t: stamp(e.created_at), x: 'Logged as a ' + (e.category ? e.category + ' ' : '') + (e.kind || 'question') + '. Alert sent to the staff group.' }].concat(isOpen ? [] : [{ r: 'note', t: stamp(at), x: 'Resolved by staff.' }]),
-        last: at });
+    // a phone caller's, or a website visitor's, requests: no Telegram chat, closed here with Resolve after the call-back.
+    // The same person asking twice (same number, same way) is one conversation and one call-back, not two rows.
+    const loose = new Map();
+    rows.escalations.filter((e) => !e.guest_id).forEach((e) => {
+      const web = /^Website chat: /.test(e.question || ''), digits = String(e.caller_phone || '').replace(/\D/g, '').replace(/^234/, '0');   // 0803... and +234 803... are one number   // the website chat saves "Website chat: " in front of the question (web-guest)
+      const key = (web ? 'w' : 'p') + ':' + (digits || e.id) + ':' + (e.status === 'open' ? 'open' : 'done');
+      if (!loose.has(key)) loose.set(key, { web, list: [] });
+      loose.get(key).list.push(e);
+    });
+    const rankE = { emergency: 3, complaint: 2, request: 1, question: 0 };
+    loose.forEach(({ web, list }) => {
+      list.sort((x, y) => new Date(x.created_at) - new Date(y.created_at));
+      const first = list[0], newest = list[list.length - 1], isOpen = first.status === 'open', many = list.length > 1;
+      const top = list.slice().sort((x, y) => (rankE[y.kind] || 0) - (rankE[x.kind] || 0))[0], lastDone = list.filter((x) => x.answered_at).slice(-1)[0];
+      const at = isOpen ? first.created_at : ((lastDone || newest).answered_at || newest.created_at), who = [...list].reverse().map((x) => x.caller_name).find(Boolean), phone = [...list].reverse().map((x) => x.caller_phone).find(Boolean) || '';
+      const textOf = (x) => (web ? String(x.question || '').replace(/^Website chat: /, '') : x.question), kindOf = (x) => x.kind || 'question';
+      const msgs = [{ r: 'note', t: stamp(first.created_at), x: (web ? 'Website chat' : 'Phone call') + (phone ? ' from ' + phone : '') + '.' }];
+      list.forEach((x) => { msgs.push({ r: 'guest', t: stamp(x.created_at), x: textOf(x) }, { r: 'note', t: stamp(x.created_at), x: 'Logged as a ' + (x.category ? x.category + ' ' : '') + kindOf(x) + '. Alert sent to the staff group.' }); });
+      if (!isOpen) msgs.push({ r: 'note', t: stamp(at), x: 'Resolved by staff.' });
+      conversations.push({ id: 'esc-' + first.id, callback: true, guest: who || (web ? 'Website visitor' : 'Phone caller'), ch: web ? 'Website' : 'Phone', phone, ago: ago(isOpen ? first.created_at : at), waitMins: isOpen ? Math.max(0, Math.round((Date.now() - new Date(first.created_at).getTime()) / 60000)) : null,
+        kind: kindOf(top), category: top.category || null, owner: (list.find((x) => x.assigned_to) || {}).assigned_to || null, unread: isOpen, status: isOpen ? 'needs' : 'done',
+        resolvedIn: !isOpen && lastDone ? Math.max(1, Math.round((new Date(lastDone.answered_at) - new Date(lastDone.created_at)) / 60000)) : null,
+        topic: (kindOf(top) !== 'question' ? (web ? 'Website chat: ' : 'Phone: ') : web ? 'Asked on the website chat: ' : 'Asked by phone: ') + textOf(top).slice(0, 70) + (many ? ' (and ' + (list.length - 1) + ' more)' : ''), lang: '', suggest: '',
+        why: isOpen ? 'Call them back' + (phone ? ' on ' + phone : '') + (web ? ' (they left it in the website chat)' : '') + ', then press Resolve.' + (many ? ' One call answers all ' + list.length + ' questions.' : '') : '', escId: null, escIds: isOpen ? list.map((x) => x.id) : [],
+        msgs, last: isOpen ? newest.created_at : at });
     });
     bookings.filter((b) => !b.linked && !byG[b.guestId] && b.stage < 4).forEach((b) => conversations.push({ id: b.guestId, guest: b.guest, ch: 'Phone', ago: ago(b.created || new Date().toISOString()), unread: false, status: 'waiting',
       topic: 'Booked ' + HOW(b) + ', not on Telegram yet', lang: '', suggest: '', why: '', escId: null, escIds: [],

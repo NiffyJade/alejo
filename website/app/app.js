@@ -287,17 +287,18 @@
   if (page === 'inbox') {
     const mail = $('#mail'), rowsEl = $('#crows'), pane = $('#pane'), det = $('#details'), tabsEl = $('#ctabs'), qEl = $('#cq');
     const gq = $('#q');
-    let tab = ['needs', 'all', 'phone'].includes(params.get('tab')) ? params.get('tab') : 'needs', q = (params.get('q') || '').toLowerCase(), sel = (FD.conversations.find((x) => x.id === params.get('c')) || [...needs()].sort((a, b) => urgency(a) - urgency(b) || (urgency(a) < 3 ? waitMins(b) - waitMins(a) : 0))[0] || FD.conversations[0] || {}).id;
+    let tab = ['needs', 'all', 'phone', 'website'].includes(params.get('tab')) ? params.get('tab') : 'needs', q = (params.get('q') || '').toLowerCase(), sel = (FD.conversations.find((x) => x.id === params.get('c')) || [...needs()].sort((a, b) => urgency(a) - urgency(b) || (urgency(a) < 3 ? waitMins(b) - waitMins(a) : 0))[0] || FD.conversations[0] || {}).id;
     let lastSig = '', lastPing = 0;                                 // lastSig: did the open conversation change? lastPing: throttle for the typing signal
     const drafts = {};                                              // what the staff member has typed, per conversation, so a refresh never eats it
     const sig = (c) => (c ? c.msgs.length + '|' + statusOf(c) + '|' + (c.escId || '') + '|' + c.msgs.map((m) => m.x.length).join(',') : '');
     const lastText = (c) => { const m = [...c.msgs].reverse().find((x) => x.r !== 'note'); return m ? m.x : ''; };
-    const tabs = [['needs', 'Needs you'], ['all', 'All'], ['phone', 'Phone']];
-    const inTab = (c) => tab === 'all' || (tab === 'needs' && statusOf(c) === 'needs') || (tab === 'phone' && c.ch === 'Phone');
-    const count = (t) => FD.conversations.filter((c) => t === 'all' || (t === 'needs' && statusOf(c) === 'needs') || (t === 'phone' && c.ch === 'Phone')).length;
+    const tabsNow = () => [['needs', 'Needs you'], ['all', 'All'], ['phone', 'Phone']].concat(FD.conversations.some((c) => c.ch === 'Website') || tab === 'website' ? [['website', 'Website']] : []);   // Website appears once a visitor has left a message there
+    const is = (c, t) => t === 'all' || (t === 'needs' && statusOf(c) === 'needs') || (t === 'phone' && c.ch === 'Phone') || (t === 'website' && c.ch === 'Website');
+    const inTab = (c) => is(c, tab);
+    const count = (t) => FD.conversations.filter((c) => is(c, t)).length;
 
     const paintTabs = () => {
-      tabsEl.replaceChildren(...tabs.map(([id, label]) => h('button', { class: 'tab', role: 'tab', type: 'button', 'aria-selected': String(tab === id), onclick: () => { tab = id; remember('tab', id); paint(); } }, label, h('span', { class: 'n', text: String(count(id)) }))));
+      tabsEl.replaceChildren(...tabsNow().map(([id, label]) => h('button', { class: 'tab', role: 'tab', type: 'button', 'aria-selected': String(tab === id), onclick: () => { tab = id; remember('tab', id); paint(); } }, label, h('span', { class: 'n', text: String(count(id)) }))));
     };
     const paintList = () => {
       const list = FD.conversations.filter((c) => inTab(c) && (!q || (c.guest + ' ' + c.topic).toLowerCase().includes(q))).sort((a, b) => urgency(a) - urgency(b) || (urgency(a) < 3 ? waitMins(b) - waitMins(a) : 0));
@@ -356,7 +357,7 @@
       } }, 'Send reply');
       const composer = h('div', { class: 'composer' }, ta,
         h('div', { class: 'row2' }, st === 'needs' && !c.fact && canTeach ? h('label', { class: 'check', for: 'keep' }, keep, LIVE ? 'Save as an answer for future guests' : 'Save my answer to Facts') : h('span', { class: 'sub', text: '' }), sendBtn));
-      if (LIVE && !c.escId) { ta.disabled = true; ta.value = ''; ta.placeholder = c.money ? 'Money to collect: record the payment on their booking, or press Resolve.' : c.phone && st === 'needs' ? 'Phone caller: call ' + c.phone + ' back, then press Resolve.' : 'Nothing is waiting for a reply here.'; sendBtn.disabled = true; }
+      if (LIVE && !c.escId) { ta.disabled = true; ta.value = ''; ta.placeholder = c.money ? 'Money to collect: record the payment on their booking, or press Resolve.' : c.phone && st === 'needs' ? (c.ch === 'Website' ? 'Website visitor: ' : 'Phone caller: ') + 'call ' + c.phone + ' back, then press Resolve.' : 'Nothing is waiting for a reply here.'; sendBtn.disabled = true; }
       pane.replaceChildren(...[head, need, h('div', { class: 'thread', id: 'thread', tabindex: '0', 'aria-label': 'Conversation' }, bubbles), composer].filter(Boolean));
       const th = $('#thread'); th.scrollTop = th.scrollHeight;
     };
@@ -365,6 +366,11 @@
       const c = FD.conversations.find((x) => x.id === sel);
       if (!c) { det.replaceChildren(); return; }
       const b = FD.byGuest[c.guest];
+      if (c.callback) {                                             // a caller or website visitor with no stay: the name, where they came from and the number to ring
+        det.replaceChildren(h('section', {}, h('h3', { text: 'Guest' }), h('dl', { class: 'kv' }, [h('dt', { text: 'Guest' }), h('dd', { text: c.guest, title: c.guest }), h('dt', { text: 'Channel' }), h('dd', { text: c.ch === 'Website' ? 'Website chat' : 'Phone' }),
+          ...(c.phone ? [h('dt', { text: 'Phone' }), h('dd', {}, h('a', { href: 'tel:' + c.phone.replace(/[^\d+]/g, ''), text: c.phone }))] : [])])));
+        return;
+      }
       const kv = [['Guest', c.guest], ['Channel', c.ch], ['Language', c.lang], ['Room', `${b.type} ${b.room}`], ['Stay', `${FD.fmtDay(b.in)} to ${FD.fmtDay(b.out)}, ${b.nights} night${b.nights > 1 ? 's' : ''}`], ['Total', FD.naira(b.total)], ['Reference', b.ref]];
       det.replaceChildren(
         h('section', {}, h('h3', { text: 'Guest' }), h('dl', { class: 'kv' }, kv.filter(([, v]) => v).map(([k, v]) => [h('dt', { text: k }), h('dd', { text: v, title: v })]))),

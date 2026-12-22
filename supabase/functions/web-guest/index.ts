@@ -67,6 +67,7 @@ RULES:
 - Set notify_staff true when the visitor reports a problem or emergency, or asks for something staff must do (change or cancel a booking, refund, confirm a payment, a special arrangement). Never promise a time or a result. You cannot make, change or confirm a booking yourself.
 - "kind": "request", "complaint" or "emergency" when notify_staff is true, otherwise "question".
 - If the visitor asks which rooms are free, or wants to book, for particular dates, put them in check_in and check_out as YYYY-MM-DD (work them out from today). If only one night is mentioned, check_out is the next day. Otherwise leave both null.
+- Whether a room is free or fully booked on a date is looked up by the system, not by you. When the visitor asks that, fill in check_in and check_out and do not set can_answer false because of it ("the 25th" means the next 25th). A question with both a price and a date is answered by both: the price from ROOMS, the date by the system.
 - "wants_booking": true when they want to book or ask how to.
 - If the visitor asks to see something (a picture, a photo, what it looks like), set "wants_photo" true and put the matching names from PICTURES in "photos" (for "your rooms", the room names). If nothing in PICTURES matches, leave "photos" empty. Never describe what a picture shows. The pictures are sent with your answer, so do not offer to send them. Otherwise "photos" is [] and "wants_photo" false.
 - Reply in the visitor's language (English or Nigerian Pidgin), in plain short sentences, no markdown, at most 60 words.
@@ -88,10 +89,15 @@ function parseModel(text) {
     return p && typeof p === "object" && typeof p.answer === "string" ? p : null;
   } catch { return null; }
 }
-function availabilityText(rows, prices, ci, co, labels) {
+function availabilityText(rows, prices, ci, co, labels, named) {
   const n = nightsBetween(ci, co), head = `${dayLabel(ci)} to ${dayLabel(co)} (${n} night${n === 1 ? "" : "s"})`;
   const free = (rows || []).filter((r) => r.available_rooms > 0);
   if (!free.length) return `I'm sorry, we have no rooms free ${head}. Try other dates, or leave your number and the front desk will help.`;
+  if (named && named.length) {                          // the visitor asked about particular rooms: say for each whether it is free, then what else is
+    const line = (type) => { const p = prices[type]; return `${label(labels, type)}${p == null ? "" : ": " + money(p) + " a night, " + money(p * n) + " in all"}`; };
+    const open = new Set(free.map((r) => r.room_type)), gone = named.some((t) => !open.has(t)), others = free.filter((r) => !named.includes(r.room_type));
+    return `For ${head}:\n` + named.map((t) => open.has(t) ? "• " + line(t) : `• ${label(labels, t)}: fully booked`).join("\n") + (gone && others.length ? "\nStill free:\n" + others.map((r) => "• " + line(r.room_type)).join("\n") : "");
+  }
   return `Free ${head}:\n` + free.map((r) => { const p = prices[r.room_type]; return `• ${label(labels, r.room_type)}${p == null ? "" : ": " + money(p) + " a night, " + money(p * n) + " in all"}`; }).join("\n");
 }
 // Whether the visitor's own words ask to book, or about a room's price or whether it is free. Decided by code, not left to the model, so
@@ -130,7 +136,8 @@ function decide(model, { today, phone, availability, photos, pictures }) {
   return { reply: "I don't have that information. Leave your name and phone number and the front desk will get back to you." + call, ask_contact: true, kind: "question", book: false };
 }
 // for the hotel's own reading of its chats (sql/053): did the visitor get an answer, or does someone need to do something
-function outcome(model, { availability, photos }) {
+function outcome(model, { availability, photos, priced }) {
+  if (priced) return "answered";
   if (!model) return "unanswered";
   if (model.kind === "emergency" || model.notify_staff === true) return "staff";
   if (availability || (photos || []).length || model.check_in || model.check_out) return "answered";
@@ -162,6 +169,49 @@ function bookingArgs(body) {
   return { p_ref: clip(body.reference, 80), p_name: clip(body.name, 80), p_phone: clip(body.phone, 30), p_email: clip(body.email, 120),
     p_check_in: date(body.check_in), p_check_out: date(body.check_out), p_rooms: rooms, p_pay: clip(body.pay, 20),
     p_guests: clip(body.guests, 10), p_special: clip(body.special, 300), p_proof: /^https:\/\//.test(body.proof || "") ? clip(body.proof, 400) : null };
+}
+// The model sometimes gives up on a question that mixes a price with a date ("How much is your studio room? And are you fully booked for the 25th?").
+// What a room costs and whether it is free are facts in the database, so code finds the single day and the room the visitor named.
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const addDay = (iso, n) => new Date(Date.parse(iso + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10);
+function dayIn(message, today) {                      // "tonight", "tomorrow", "the 25th", "25 Dec", "Dec 25th", "friday": the one day asked about, else null
+  let t = " " + String(message || "").toLowerCase().replace(/[,.!?]/g, " ") + " ";
+  const found = new Set(), mon = MONTHS.join("|");
+  const fixed = (d, m) => { const y = Number(today.slice(0, 4)); for (const yy of [y, y + 1]) { const iso = `${yy}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`; if (isDate(iso) && iso >= today) return iso; } return null; };
+  t = t.replace(new RegExp("\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(" + mon + ")[a-z]*\\b", "g"), (_m, d, m) => { found.add(fixed(Number(d), MONTHS.indexOf(m) + 1)); return " "; });
+  t = t.replace(new RegExp("\\b(" + mon + ")[a-z]*\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b", "g"), (_m, m, d) => { found.add(fixed(Number(d), MONTHS.indexOf(m) + 1)); return " "; });
+  t = t.replace(/\b(\d{1,2})(?:st|nd|rd|th)\b/g, (_m, d) => {   // only a day of the month: the next time it comes round, today included
+    for (let k = 0; k < 12; k++) { const base = new Date(Date.parse(today.slice(0, 7) + "-01T00:00:00Z")); base.setUTCMonth(base.getUTCMonth() + k); const iso = base.toISOString().slice(0, 8) + String(Number(d)).padStart(2, "0"); if (isDate(iso) && iso >= today) { found.add(iso); break; } }
+    return " ";
+  });
+  if (/\b(today|tonight)\b/.test(t)) found.add(today);
+  if (/\btomorrow\b/.test(t)) found.add(addDay(today, 1));
+  WEEKDAYS.forEach((w, i) => { if (new RegExp("\\b" + w + "\\b").test(t)) { const here = new Date(today + "T00:00:00Z").getUTCDay(); found.add(addDay(today, (i - here + 7) % 7)); } });
+  found.delete(null);
+  return found.size === 1 ? [...found][0] : null;
+}
+// The model's own dates can be wrong ("the 25th" read as next month's). One day named in the visitor's words wins over the model's check-in; the number of nights stays.
+function fixStay(model, message, today) {
+  if (model && (model.notify_staff === true || model.kind === "emergency")) return model;
+  const day = dayIn(message, today), has = !!model && validStay(model.check_in, model.check_out, today);
+  if (!day || (has ? model.check_in === day : !asksFree(message))) return model;
+  const nights = has ? nightsBetween(model.check_in, model.check_out) : 1;
+  return Object.assign({ can_answer: false, notify_staff: false, kind: "question", wants_booking: true, wants_photo: false, photos: [], answer: "" }, model || {}, { check_in: day, check_out: addDay(day, nights) });
+}
+const asksFree = (message) => /\b(fully booked|booked out|sold out|full|free|vacant|vacan(cy|cies)|available|availability|rooms? left|any (rooms?|space)|still (have|got)|do (you|u) have)\b/i.test(String(message || ""));
+const GENERIC_WORDS = new Set(["room", "rooms", "apartment", "apartments", "hotel", "one", "two", "three", "bed", "bedroom", "high"]);
+function namedRooms(message, prices, labels) {        // the room types the visitor mentioned: its whole name, or the word that names its kind ("studio", "deluxe", "suite")
+  const t = String(message || "").toLowerCase();
+  return Object.keys(prices || {}).filter((type) => [type, label(labels, type)].map((x) => String(x).toLowerCase()).some((x) => {
+    const head = x.split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !GENERIC_WORDS.has(w)).pop();   // the last word that says something: Delad *Deluxe*, Studio
+    return t.includes(x) || (!!head && new RegExp("\\b" + head + "s?\\b").test(t));
+  }));
+}
+function priceReply(message, prices, labels) {        // "How much is the studio room?" answered straight from the room prices
+  if (!/\b(how much|prices?|rates?|costs?|charges?|per night|a night|nightly|naira)\b|₦/i.test(String(message || ""))) return null;
+  const lines = namedRooms(message, prices, labels).filter((t) => prices[t] != null).map((t) => `${label(labels, t)} is ${money(prices[t])} a night`);
+  return lines.length ? lines.join(". ") + ". Tell me your dates and I will check which rooms are free." : null;
 }
 // ---- pure:end
 
@@ -291,10 +341,12 @@ Deno.serve(async (req) => {
         if (r.ok) model = parseModel(out?.message?.content?.find?.((c: { type: string }) => c.type === "text")?.text);
         else console.error("cohere", r.status);
       } catch (e) { console.error("cohere failed", String(e)); }
+      const named = namedRooms(message, prices, labels);
+      model = fixStay(model, message, today);            // the model missed or misread the date: one day in the visitor's own words is enough
       let availability = null;
       if (model && validStay(model.check_in, model.check_out, today)) {
         const { data, error } = await db.rpc("web_availability", { p_hotel: hotel.id, p_check_in: model.check_in, p_check_out: model.check_out, p_token: clip(body.token, 64) });
-        if (!error) availability = availabilityText(data, prices, model.check_in, model.check_out, labels);
+        if (!error) availability = availabilityText(data, prices, model.check_in, model.check_out, labels, named);
       }
       let photos = [];
       const wanted = wantedPictures(model, pictures);
@@ -304,11 +356,16 @@ Deno.serve(async (req) => {
         else photos = (data || []).map((r) => ({ url: `${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/hotel-photos/${r.path}`, name: label(labels, r.subject) }));
       }
       const said = decide(model, { today, phone, availability, photos, pictures });
+      let priced = false;
+      if (said.ask_contact && !availability && said.kind !== "emergency" && !(model && model.notify_staff === true)) {   // nothing found, but a room's price is in the list
+        const reply = priceReply(message, prices, labels);
+        if (reply) { Object.assign(said, { reply, ask_contact: false, kind: "question", book: true }); priced = true; }
+      }
       if (said.kind !== "emergency" && asksToBook(message, [...Object.keys(prices), ...Object.keys(prices).map((n) => label(labels, n))])) said.book = true;
       // `convo` is only sent by a chat window that tells the visitor the chat is saved; without it nothing is kept
       const convo = clip(body.convo, 64);
       if (convo) {
-        const { error } = await db.from("web_chats").insert({ hotel_id: hotel.id, convo, question: message, reply: clip(said.reply, 2000), outcome: outcome(model, { availability, photos }) });
+        const { error } = await db.from("web_chats").insert({ hotel_id: hotel.id, convo, question: message, reply: clip(said.reply, 2000), outcome: outcome(model, { availability, photos, priced }) });
         if (error) console.error("web_chats", error.message);   // the visitor still gets their answer
       }
       return json({ ...said, photos, booking_url: channel.booking_url }, 200, origin);
