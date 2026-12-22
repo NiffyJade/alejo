@@ -2,7 +2,7 @@
 const fs = require('fs'), path = require('path'), assert = require('assert');
 const src = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'web-guest', 'index.ts'), 'utf8');
 const pure = src.split('// ---- pure:start')[1].split('// ---- pure:end')[0].replace(/^[^\n]*\n/, '');
-const F = new Function(pure + '; return { knowledgeText, roomPrices, roomLabels, pictureNames, wantedPictures, cleanHistory, buildMessages, parseModel, availabilityText, decide, contactFrom, bookingArgs, validStay, clip, outcome, askedRooms, asksToBook, dayIn, asksFree, namedRooms, priceReply, addDay, fixStay };')();
+const F = new Function(pure + '; return { knowledgeText, roomPrices, roomLabels, pictureNames, wantedPictures, cleanHistory, buildMessages, parseModel, availabilityText, decide, contactFrom, bookingArgs, validStay, clip, outcome, askedRooms, asksToBook, dayIn, asksFree, namedRooms, priceReply, addDay, fixStay, changesBooking };')();
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log('ok', name); };
 const ctx = { today: '2026-12-07', phone: '0800 111', availability: null };
@@ -95,7 +95,7 @@ test('emergency: 112 first, and a made-up kind is treated as a question', () => 
 test('something staff must do asks for a number', () => assert.ok(F.decide(model({ notify_staff: true, kind: 'request' }), ctx).ask_contact));
 test('dates: our own list is shown, not the model\'s words', () => {
   const r = F.decide(model({ check_in: '2026-12-12', check_out: '2026-12-13', answer: 'all rooms free!' }), { ...ctx, availability: 'Free: Studio' });
-  assert.deepStrictEqual([r.reply, r.book], ['Free: Studio', true]);
+  assert.ok(r.reply.startsWith('Free: Studio') && /use the button below/.test(r.reply) && r.book === true);
   assert.ok(/check-in date from today/.test(F.decide(model({ check_in: '2026-12-01', check_out: '2026-12-02' }), ctx).reply));
 });
 test('a contact needs a name, a number and a message', () => {
@@ -186,6 +186,26 @@ test('a date the model got wrong or missed is put right from the visitor\'s own 
   assert.strictEqual(F.fixStay(staff, msg, today), staff, 'a request for staff is not turned into a date check');
   assert.strictEqual(F.fixStay(null, msg, today).check_in, '2026-12-25', 'no model at all');
   assert.strictEqual(F.fixStay(null, 'hello', today), null);
+});
+
+test('someone looking at free rooms is sent to the booking page, not to the front desk', () => {
+  const asked = (over, message) => F.decide(model(Object.assign({ can_answer: false, answer: '', check_in: '2026-12-08', check_out: '2026-12-09' }, over)), { ...ctx, availability: 'For Tue 8 Dec:\n• Studio', message });
+  // what Olumide Olulana's chat did on 22 Dec: "we need 5 rooms today", the model said staff must do it
+  const a = asked({ notify_staff: true, kind: 'request' }, 'Hello, we need 5 rooms today please');
+  assert.deepStrictEqual([a.ask_contact, a.kind, a.book], [false, 'question', true]);
+  assert.ok(a.reply.endsWith('To book, use the button below. You can choose more than one room in one booking.'));
+  const b = asked({ notify_staff: true, kind: 'request' }, 'Studio, Delad Deluxe and high deluxe');
+  assert.strictEqual(b.ask_contact, false);
+  assert.strictEqual(asked({ notify_staff: true, kind: 'request' }, 'please cancel my booking and show other dates').ask_contact, true, 'a change to a booking they have is for staff');
+  assert.strictEqual(asked({ notify_staff: true, kind: 'complaint' }, 'the AC is broken, any room tonight?').ask_contact, true, 'a complaint is for staff');
+  assert.strictEqual(asked({ notify_staff: false }, 'any rooms tomorrow').ask_contact, false);
+  assert.ok(F.changesBooking('I want a refund') && !F.changesBooking('5 rooms today'));
+  assert.strictEqual(F.outcome(model({ notify_staff: true, kind: 'request', can_answer: false }), { availability: 'x', photos: [], staffNeeded: false }), 'answered');
+  assert.strictEqual(F.outcome(model({ notify_staff: true, kind: 'request', can_answer: false }), { availability: 'x', photos: [], staffNeeded: true }), 'staff');
+  assert.strictEqual(F.outcome(model({ notify_staff: true, kind: 'request' }), { availability: null, photos: [] }), 'staff');
+});
+test('the prompt says booking rooms is the visitor\'s job on the booking page', () => {
+  assert.ok(/Do not set notify_staff for it/.test(F.buildMessages({ hotelName: 'H', knowledge: '', prices: {}, labels: {}, pictures: [], today: '2026-12-22', history: [], message: 'x' })[0].content));
 });
 
 console.log(n + ' tests passed');

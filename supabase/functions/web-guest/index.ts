@@ -67,6 +67,7 @@ RULES:
 - Set notify_staff true when the visitor reports a problem or emergency, or asks for something staff must do (change or cancel a booking, refund, confirm a payment, a special arrangement). Never promise a time or a result. You cannot make, change or confirm a booking yourself.
 - "kind": "request", "complaint" or "emergency" when notify_staff is true, otherwise "question".
 - If the visitor asks which rooms are free, or wants to book, for particular dates, put them in check_in and check_out as YYYY-MM-DD (work them out from today). If only one night is mentioned, check_out is the next day. Otherwise leave both null.
+- Booking rooms, one or several, for today or later, is done by the visitor on the booking page, not by staff. Do not set notify_staff for it, and do not for "we need 5 rooms": the booking page takes several rooms in one booking.
 - Whether a room is free or fully booked on a date is looked up by the system, not by you. When the visitor asks that, fill in check_in and check_out and do not set can_answer false because of it ("the 25th" means the next 25th). A question with both a price and a date is answered by both: the price from ROOMS, the date by the system.
 - "wants_booking": true when they want to book or ask how to.
 - If the visitor asks to see something (a picture, a photo, what it looks like), set "wants_photo" true and put the matching names from PICTURES in "photos" (for "your rooms", the room names). If nothing in PICTURES matches, leave "photos" empty. Never describe what a picture shows. The pictures are sent with your answer, so do not offer to send them. Otherwise "photos" is [] and "wants_photo" false.
@@ -103,9 +104,10 @@ function availabilityText(rows, prices, ci, co, labels, named) {
 // Whether the visitor's own words ask to book, or about a room's price or whether it is free. Decided by code, not left to the model, so
 // the "Book a room" button always appears then (the model sometimes answers from the facts and forgets to ask for it). `names` are the
 // hotel's room names. Not for someone changing or chasing a booking they already have: that is for staff.
+const changesBooking = (message) => /\b(cancel|refund|change my|modify|already (booked|paid)|my (booking|reservation)|receipt|confirm(ed|ation)? (my|the) )/.test(String(message || "").toLowerCase());
 function asksToBook(message, names) {
   const t = String(message || "").toLowerCase().replace(/room service/g, " ");
-  if (/\b(cancel|refund|change my|modify|already (booked|paid)|my (booking|reservation)|receipt|confirm(ed|ation)? (my|the) )/.test(t)) return false;
+  if (changesBooking(t)) return false;
   if (/\b(book|booking|bookings|reserve|reservation|vacan(t|cy|cies)|availab(le|ility)|rooms? (free|left)|free rooms?|any rooms?|wan(t)? (to )?(sleep|stay)|check ?in)\b/.test(t)) return true;
   const room = /\b(rooms?|apartments?|suites?|studios?|standard|deluxe|executive|bed ?rooms?)\b/.test(t) || (names || []).some((n) => n && t.includes(String(n).toLowerCase()));
   const price = /\b(how much|prices?|rates?|costs?|charges?|per night|a night|nightly|naira)\b|₦/.test(t);
@@ -114,7 +116,8 @@ function asksToBook(message, names) {
   return price || have;
 }
 // what the visitor is told, decided by code from what the model understood
-function decide(model, { today, phone, availability, photos, pictures }) {
+const BOOK_HINT = "\n\nTo book, use the button below. You can choose more than one room in one booking.";
+function decide(model, { today, phone, availability, photos, pictures, message }) {
   const call = phone ? ` You can also call us on ${phone}.` : "";
   if (!model) return { reply: "Sorry, I can't answer just now. Leave your name and number and the front desk will get back to you." + call, ask_contact: true, kind: "question", book: false };
   const kind = KINDS.includes(model.kind) ? model.kind : "question";
@@ -122,7 +125,10 @@ function decide(model, { today, phone, availability, photos, pictures }) {
   if (kind === "emergency") return { reply: `If anyone is in danger, call 112 now.${phone ? " Our front desk: " + phone + "." : ""} Leave your name and number so we can reach you.`, ask_contact: true, kind, book: false };
   if (model.check_in || model.check_out) {
     if (!validStay(model.check_in, model.check_out, today)) return { reply: "Please give me a check-in date from today and a check-out date after it (up to 30 nights).", ask_contact: false, kind, book: false };
-    if (availability) return { reply: availability, ask_contact: !!model.notify_staff, kind, book: true };
+    if (availability) {                                // a visitor looking at free rooms books them on the booking page; staff only for a change to a booking they have, or a complaint
+      const staff = model.notify_staff === true && (kind === "complaint" || changesBooking(message));
+      return { reply: availability + BOOK_HINT, ask_contact: staff, kind: staff ? kind : "question", book: true };
+    }
   }
   const shown = (photos || []).length > 0;
   if (model.notify_staff !== true && shown) return { reply: answer || "Here are some pictures.", ask_contact: false, kind, book: !!model.wants_booking };
@@ -136,10 +142,10 @@ function decide(model, { today, phone, availability, photos, pictures }) {
   return { reply: "I don't have that information. Leave your name and phone number and the front desk will get back to you." + call, ask_contact: true, kind: "question", book: false };
 }
 // for the hotel's own reading of its chats (sql/053): did the visitor get an answer, or does someone need to do something
-function outcome(model, { availability, photos, priced }) {
+function outcome(model, { availability, photos, priced, staffNeeded }) {
   if (priced) return "answered";
   if (!model) return "unanswered";
-  if (model.kind === "emergency" || model.notify_staff === true) return "staff";
+  if (model.kind === "emergency" || model.notify_staff === true) return availability && staffNeeded === false && model.kind !== "emergency" ? "answered" : "staff";
   if (availability || (photos || []).length || model.check_in || model.check_out) return "answered";
   if (model.wants_photo === true) return "unanswered";
   return (model.can_answer === true && clip(model.answer, 900)) || model.wants_booking ? "answered" : "unanswered";
@@ -355,7 +361,7 @@ Deno.serve(async (req) => {
         if (error) console.error("pick_photos", error.message);
         else photos = (data || []).map((r) => ({ url: `${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/hotel-photos/${r.path}`, name: label(labels, r.subject) }));
       }
-      const said = decide(model, { today, phone, availability, photos, pictures });
+      const said = decide(model, { today, phone, availability, photos, pictures, message });
       let priced = false;
       if (said.ask_contact && !availability && said.kind !== "emergency" && !(model && model.notify_staff === true)) {   // nothing found, but a room's price is in the list
         const reply = priceReply(message, prices, labels);
@@ -365,7 +371,7 @@ Deno.serve(async (req) => {
       // `convo` is only sent by a chat window that tells the visitor the chat is saved; without it nothing is kept
       const convo = clip(body.convo, 64);
       if (convo) {
-        const { error } = await db.from("web_chats").insert({ hotel_id: hotel.id, convo, question: message, reply: clip(said.reply, 2000), outcome: outcome(model, { availability, photos, priced }) });
+        const { error } = await db.from("web_chats").insert({ hotel_id: hotel.id, convo, question: message, reply: clip(said.reply, 2000), outcome: outcome(model, { availability, photos, priced, staffNeeded: said.ask_contact }) });
         if (error) console.error("web_chats", error.message);   // the visitor still gets their answer
       }
       return json({ ...said, photos, booking_url: channel.booking_url }, 200, origin);
