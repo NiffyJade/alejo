@@ -185,6 +185,8 @@ function dayIn(message, today) {                      // "tonight", "tomorrow", 
   let t = " " + String(message || "").toLowerCase().replace(/[,.!?]/g, " ") + " ";
   const found = new Set(), mon = MONTHS.join("|");
   const fixed = (d, m) => { const y = Number(today.slice(0, 4)); for (const yy of [y, y + 1]) { const iso = `${yy}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`; if (isDate(iso) && iso >= today) return iso; } return null; };
+  // "24 to 26 Dec", "10-12 March": a stay, two days. Both count, so no single day overrides the dates the visitor gave.
+  t = t.replace(new RegExp("\\b(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:-|\u2013|to|till|until|through|and)\\s*(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(" + mon + ")[a-z]*\\b", "g"), (_m, d1, d2, m) => { found.add(fixed(Number(d1), MONTHS.indexOf(m) + 1)); found.add(fixed(Number(d2), MONTHS.indexOf(m) + 1)); return " "; });
   t = t.replace(new RegExp("\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(" + mon + ")[a-z]*\\b", "g"), (_m, d, m) => { found.add(fixed(Number(d), MONTHS.indexOf(m) + 1)); return " "; });
   t = t.replace(new RegExp("\\b(" + mon + ")[a-z]*\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b", "g"), (_m, m, d) => { found.add(fixed(Number(d), MONTHS.indexOf(m) + 1)); return " "; });
   t = t.replace(/\b(\d{1,2})(?:st|nd|rd|th)\b/g, (_m, d) => {   // only a day of the month: the next time it comes round, today included

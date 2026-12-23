@@ -231,7 +231,7 @@
         waitMins: open.length ? Math.max(0, Math.round((Date.now() - new Date(firstOpen.created_at).getTime()) / 60000)) : null,
         kind: top ? (top.kind || 'question') : 'question', category: top ? top.category || null : null, owner: (open.find((x) => x.assigned_to) || {}).assigned_to || null,
         unread: open.length > 0, status: open.length ? 'needs' : 'ai', resolvedIn: null,
-        topic: 'WhatsApp: ' + String((lastIn || lastMsg).body || '').slice(0, 70), lang: '', suggest: '',
+        topic: String((lastIn || lastMsg).body || '').slice(0, 70), lang: '', suggest: '',   // the channel is shown beside it
         why: open.length ? 'Reply to them here on WhatsApp, or call ' + phone + '. Replying resolves it.' : '', escId: null, escIds: open.map((x) => x.id),
         msgs: items.map((x) => ({ r: x.r, t: stamp(x.at), x: x.x, by: x.by })), last: lastAt });
     });

@@ -1,10 +1,13 @@
 // @ts-nocheck (the block between the pure:start and pure:end markers is plain JavaScript so Node can test it)
 // Flutterwave calls this when something happens on a hotel's account (sql/048_flutterwave_webhook.sql). A successful website
 // charge is recorded on its booking. The request is proved by the "verif-hash" header: the secret hash typed into that hotel's
-// Flutterwave dashboard. No Flutterwave API key is used or stored. Deployed with verify_jwt off (Flutterwave has no login).
+// Flutterwave dashboard. No Flutterwave API key is used here. Deployed with verify_jwt off (Flutterwave has no login).
+// A charge whose reference is one of the WhatsApp payment links (sql/074) first has its booking written (wa_order_complete) and the guest
+// told on WhatsApp; the normal recording of the payment then follows, exactly as for a website booking.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+const WA_TOKEN = Deno.env.get("WHATSAPP_TOKEN") ?? "";
 const FOLLOW_UP_MS = 100_000;   // how long a payment may wait for its booking before staff are told (inside the function's time limit)
 
 // ---- pure:start (plain JavaScript on purpose: execution/test_flutterwave_webhook.js runs this block in Node)
@@ -42,6 +45,24 @@ async function tellStaff(hotelId, message) {
   } catch { console.error("staff alert failed"); }          // never log the URL: it holds the token
 }
 
+// A paid WhatsApp order: write the booking, tell the guest on WhatsApp and the staff group. Never allowed to stop the payment being recorded.
+async function completeWhatsApp(hotelId, charge) {
+  const { data, error } = await db.rpc("wa_order_complete", { p_hotel: hotelId, p_ref: charge.ref, p_amount: charge.amount });
+  if (error) { console.error("wa_order_complete", error.message); return; }
+  if (!data?.ok || data.duplicate || !data.message) return;
+  if (WA_TOKEN && data.number_id && data.wa_id) {
+    try {
+      const r = await fetch(`https://graph.facebook.com/v23.0/${data.number_id}/messages`, {
+        method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + WA_TOKEN },
+        body: JSON.stringify({ messaging_product: "whatsapp", to: data.wa_id, type: "text", text: { body: String(data.message).slice(0, 3800) } }), signal: AbortSignal.timeout(10000),
+      });
+      if (!r.ok) console.error("whatsapp confirmation", r.status);
+      await db.from("whatsapp_messages").insert({ hotel_id: hotelId, wa_id: data.wa_id, number_id: data.number_id, direction: "out", body: String(data.message).slice(0, 2000), outcome: "answered" });
+    } catch { console.error("whatsapp confirmation failed"); }       // never log the URL
+  }
+  if (data.alert) await tellStaff(hotelId, (data.booked ? "🆕 " : "⚠️ ") + data.alert);
+}
+
 async function followUp(hotelId, txId) {
   await new Promise((resolve) => setTimeout(resolve, FOLLOW_UP_MS));
   const { data, error } = await db.rpc("flw_follow_up", { p_hotel: hotelId, p_tx_id: txId });
@@ -62,6 +83,12 @@ Deno.serve(async (req) => {
     if (!charge) {                                           // another kind of event: acknowledge it, but only to a caller who knows the hash
       const { data } = await db.from("web_channels").select("hotel_id").eq("flw_hash", hash).maybeSingle();
       return reply(data ? 200 : 401);
+    }
+    if (charge.status === "successful" && /^[a-z0-9-]+-wa-[0-9a-f]+$/i.test(charge.ref)) {     // one of the WhatsApp payment links
+      try {
+        const { data: ch } = await db.from("web_channels").select("hotel_id").eq("flw_hash", hash).maybeSingle();
+        if (ch?.hotel_id) await completeWhatsApp(ch.hotel_id, charge);
+      } catch (e) { console.error("whatsapp order", String(e)); }
     }
     const { data, error } = await db.rpc("flw_receive", { p_hash: hash, p_tx_id: charge.id, p_ref: charge.ref, p_amount: charge.amount,
       p_currency: charge.currency, p_status: charge.status, p_name: charge.name || null, p_phone: charge.phone || null });

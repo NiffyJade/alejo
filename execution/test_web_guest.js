@@ -132,6 +132,14 @@ test('a single day in the visitor\'s own words is found; none or several are not
   assert.strictEqual(d('from the 25th to the 28th'), null); assert.strictEqual(d('how much is the studio'), null); assert.strictEqual(d('I need 5 rooms'), null);
   assert.strictEqual(d('the 31st of Feb'), null); assert.strictEqual(d(''), null); assert.strictEqual(d(null), null);
 });
+test('a stay written as a range is not one day: "24 to 26 Dec" keeps the dates the visitor gave', () => {
+  const d = (m) => F.dayIn(m, '2026-12-22');
+  for (const m of ['24 to 26 Dec', '24-26 Dec', '24th to 26th December', 'from 10 till 12 March 2027', '24 \u2013 26 dec', 'rooms for 24 and 26 Dec']) assert.strictEqual(d(m), null, m);
+  const model = { check_in: '2026-12-24', check_out: '2026-12-26', kind: 'question' };
+  const fixed = F.fixStay(model, 'is a studio free 24 to 26 Dec', '2026-12-22');
+  assert.strictEqual(fixed.check_in, '2026-12-24'); assert.strictEqual(fixed.check_out, '2026-12-26');
+  assert.strictEqual(d('free on 25 Dec'), '2026-12-25', 'a single day still wins');
+});
 test('questions about a room being free or full are recognised', () => {
   for (const m of ['are you fully booked for the 25th?', 'is the studio free', 'any room available tomorrow', 'do you have space', 'do u have studio on friday']) assert.ok(F.asksFree(m), m);
   for (const m of ['how much is the studio', 'what time is checkout', 'where are you']) assert.ok(!F.asksFree(m), m);

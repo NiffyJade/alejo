@@ -6,7 +6,7 @@ const wa = read('whatsapp-webhook'), web = read('web-guest');
 const block = (src, a, b) => src.split(a)[1].split(b)[0];
 const brain = block(wa, '// ---- pure:start', '// ---- pure:end'), webBrain = block(web, '// ---- pure:start', '// ---- pure:end');
 const mine = block(wa, '// ---- wa:start', '// ---- wa:end');
-const F = new Function(brain.replace(/^[^\n]*\n/, '') + mine.replace(/^[^\n]*\n/, '') + '; return { signatureOk, hmacHex, sameText, incoming, textOf, forWhatsApp, historyFrom, phoneOf, decide, BOOK_HINT, availabilityText };')();
+const F = new Function(brain.replace(/^[^\n]*\n/, '') + mine.replace(/^[^\n]*\n/, '') + '; return { signatureOk, hmacHex, sameText, incoming, textOf, forWhatsApp, historyFrom, phoneOf, decide, BOOK_HINT, availabilityText, qtyIn, wantsBook, nameIn, plainName, confirmsTyped, cancelsTyped, looksLikeQuestion, roomIdFor, quote, summaryText, buttonsMessage, orderRef, paymentRequest, buttonOf };')();
 let n = 0;
 const test = async (name, fn) => { await fn(); n++; console.log('ok', name); };
 
@@ -34,7 +34,7 @@ const test = async (name, fn) => { await fn(); n++; console.log('ok', name); };
     contacts: [{ profile: { name: 'Ada Obi' }, wa_id: '2348012345678' }], messages }, extra) })] }] });
   await test('a typed message is read with the number it came to, the guest\'s number and name', () => {
     const got = F.incoming(call([{ from: '2348012345678', id: 'wamid.A', timestamp: '1', type: 'text', text: { body: '  How much is the studio?  ' } }]));
-    assert.deepStrictEqual(got, [{ numberId: '1548644234995868', from: '2348012345678', name: 'Ada Obi', id: 'wamid.A', type: 'text', text: 'How much is the studio?' }]);
+    assert.deepStrictEqual(got, [{ numberId: '1548644234995868', from: '2348012345678', name: 'Ada Obi', id: 'wamid.A', type: 'text', text: 'How much is the studio?', button: '' }]);
   });
   await test('a tapped button or list row counts as what the guest said', () => {
     const got = F.incoming(call([
@@ -42,6 +42,7 @@ const test = async (name, fn) => { await fn(); n++; console.log('ok', name); };
       { from: '2348012345678', id: 'wamid.C', type: 'interactive', interactive: { type: 'list_reply', list_reply: { id: 'y', title: 'Studio Room' } } },
       { from: '2348012345678', id: 'wamid.D', type: 'button', button: { text: 'Yes' } }]));
     assert.deepStrictEqual(got.map((x) => x.text), ['Check availability', 'Studio Room', 'Yes']);
+    assert.deepStrictEqual(got.map((x) => x.button), ['x', 'y', ''], 'the id of a tapped button or row, so our own buttons can be told apart from words');
   });
   await test('a picture or voice note has no text but is still reported, so the guest gets a reply', () => {
     const got = F.incoming(call([{ from: '2348012345678', id: 'wamid.E', type: 'audio', audio: { id: '1' } }]));
@@ -101,6 +102,73 @@ const test = async (name, fn) => { await fn(); n++; console.log('ok', name); };
       { direction: 'out', body: 'Studio is ₦30,750 a night.', at: '2026-12-22T11:00:05Z' }];
     assert.deepStrictEqual(F.historyFrom(rows, now), [{ role: 'user', content: 'how much is the studio' }, { role: 'assistant', content: 'Studio is ₦30,750 a night.' }]);
     assert.deepStrictEqual(F.historyFrom(null, now), []);
+  });
+
+  // ---- booking and paying here
+  await test('how many rooms the guest asked for', () => {
+    const q = F.qtyIn;
+    assert.strictEqual(q('book 2 rooms for the 25th'), 2); assert.strictEqual(q('Two studio rooms please'), 2); assert.strictEqual(q('I need 3 deluxe rooms'), 3);
+    assert.strictEqual(q('book a studio'), null); assert.strictEqual(q('book the studio for 3 nights'), null, 'nights are not rooms');
+    assert.strictEqual(q('book the 2 bed apartment'), null, 'a room\'s own name is not a count'); assert.strictEqual(q('1 bed apartment'), null);
+    assert.strictEqual(q('book 25 rooms'), null, 'more than ten is not a normal booking'); assert.strictEqual(q('24 to 26 Dec'), null);
+  });
+  await test('who wants to book', () => {
+    const w = F.wantsBook;
+    for (const t of ['Book standard room', 'I want to book it', 'can I reserve a room', 'I would like to stay on the 25th', "I'll take the studio", 'i need a room tonight']) assert.ok(w(t), t);
+    for (const t of ['How much is the studio?', 'Is the studio free tomorrow?', 'I want to cancel my booking', 'what time is checkout', 'my booking reference please']) assert.ok(!w(t), t);
+  });
+  await test('the name on the booking can be said in words', () => {
+    assert.strictEqual(F.nameIn('my name is ada obi'), 'Ada Obi'); assert.strictEqual(F.nameIn('My name is Tunde Bakare please'), 'Tunde Bakare');
+    assert.strictEqual(F.nameIn("name: O'Neil Adewale"), "O'Neil Adewale"); assert.strictEqual(F.nameIn('book the studio'), null); assert.strictEqual(F.nameIn('call me 24 dec'), null);
+  });
+  await test('a bare name is taken as the answer to "what name?", nothing else is', () => {
+    assert.strictEqual(F.plainName('ada obi'), 'Ada Obi'); assert.strictEqual(F.plainName('Tunde  Bakare'), 'Tunde Bakare');
+    assert.strictEqual(F.plainName("O'Neil Adewale"), "O'Neil Adewale"); assert.strictEqual(F.plainName('Mary-Jane Okoro.'), 'Mary-Jane Okoro');
+    assert.strictEqual(F.plainName('Chidinma'), 'Chidinma'); assert.strictEqual(F.plainName('Ọlá Adéyẹmí'), 'Ọlá Adéyẹmí');
+    for (const t of ['yes', 'No', 'ok', 'hello', 'thanks', 'cancel', 'change', 'studio', 'deluxe room', 'how much is it?', 'what is the price', '24 to 26 dec', 'tomorrow', 'ada@mail.com', 'http://x.com', '', 'a b c d e f', 'I want 2 rooms', 'can I pay later']) assert.strictEqual(F.plainName(t), null, t);
+  });
+  await test('typed yes and typed cancel', () => {
+    for (const t of ['yes', 'Yes!', 'confirm', 'ok', 'go ahead']) assert.ok(F.confirmsTyped(t), t);
+    for (const t of ['yes but change the room', 'what is the total', 'no']) assert.ok(!F.confirmsTyped(t), t);
+    for (const t of ['cancel', 'Never mind', 'no thanks', 'no']) assert.ok(F.cancelsTyped(t), t);
+    assert.ok(!F.cancelsTyped('cancel my booking please'));
+    assert.ok(F.looksLikeQuestion('how much is it') && F.looksLikeQuestion('is it free?') && !F.looksLikeQuestion('the studio'));
+  });
+  const MAP = { 176: { type: 'Studio Room', name: 'Studio Apartment', rate: 30750 }, 183: { type: 'Superior Executive', name: 'Delad Suite', rate: 75000 }, 192: { type: 'Business Executive Room', name: 'Delad Suite', rate: 70000 }, 99: { type: 'studio room', name: 'Studio copy', rate: 1 } };
+  await test('a room type is found by the website\'s room id, the lowest id when two map to it', () => {
+    assert.strictEqual(F.roomIdFor('Studio Room', MAP), '99', 'ids are compared as numbers: 99 comes before 176');
+    assert.strictEqual(F.roomIdFor('Business Executive Room', MAP), '192'); assert.strictEqual(F.roomIdFor('Nothing', MAP), null); assert.strictEqual(F.roomIdFor('Studio Room', null), null);
+  });
+  await test('the price is rate x rooms x nights, the way the booking is priced', () => {
+    assert.deepStrictEqual(F.quote({ 'Studio Room': 30750 }, 'Studio Room', 1, '2026-12-24', '2026-12-25'), { rate: 30750, nights: 1, total: 30750 });
+    assert.deepStrictEqual(F.quote({ 'Studio Room': 30750 }, 'Studio Room', 2, '2026-12-24', '2026-12-27'), { rate: 30750, nights: 3, total: 184500 });
+    assert.strictEqual(F.quote({ 'Studio Room': null }, 'Studio Room', 1, '2026-12-24', '2026-12-25'), null, 'no price known'); assert.strictEqual(F.quote({ A: 5 }, 'A', 1, '2026-12-25', '2026-12-25'), null);
+  });
+  await test('the summary says what, when, how much and under whose name', () => {
+    const t = F.summaryText({ label: 'Studio Apartment', qty: 1, ci: '2026-12-24', co: '2026-12-25', nights: 1, total: 30750, name: 'Ada Obi' });
+    assert.ok(t.startsWith('Studio Apartment\nThu 24 Dec to Fri 25 Dec (1 night)\nTotal: ₦30,750\nName on the booking: Ada Obi'), t);
+    assert.ok(/^2 × Studio Apartment\n/.test(F.summaryText({ label: 'Studio Apartment', qty: 2, ci: '2026-12-24', co: '2026-12-26', nights: 2, total: 123000, name: 'A' })));
+  });
+  await test('WhatsApp buttons: at most three, titles cut to 20 characters', () => {
+    const b = F.buttonsMessage('2348012345678', 'Body', [['a', 'Confirm and pay'], ['b', 'x'.repeat(40)], ['c', 'c'], ['d', 'd']]);
+    assert.strictEqual(b.interactive.action.buttons.length, 3); assert.strictEqual(b.interactive.action.buttons[1].reply.title.length, 20);
+    assert.deepStrictEqual(b.interactive.action.buttons[0], { type: 'reply', reply: { id: 'a', title: 'Confirm and pay' } }); assert.strictEqual(b.type, 'interactive');
+  });
+  await test('the payment reference starts with the hotel slug, which is the only kind the payment webhook accepts', () => {
+    const r = F.orderRef('deerocket'); assert.match(r, /^deerocket-wa-[0-9a-f]{10}$/); assert.notStrictEqual(r, F.orderRef('deerocket'));
+    assert.ok(/^[a-z0-9-]+-wa-[0-9a-f]+$/i.test(r), 'and the Flutterwave webhook recognises it as a WhatsApp order');
+  });
+  await test('the Flutterwave payment request', () => {
+    const body = F.paymentRequest({ ref: 'deerocket-wa-abc', amount: 30750, name: 'Ada Obi', waId: '2348012345678', email: 'guest+2348012345678@example.test', redirect: 'https://deerockethotel.com.ng', title: 'Dee Rocket Hotel', description: 'Studio Apartment, Thu 24 Dec to Fri 25 Dec' });
+    assert.deepStrictEqual(body, { tx_ref: 'deerocket-wa-abc', amount: 30750, currency: 'NGN', redirect_url: 'https://deerockethotel.com.ng', customer: { email: 'guest+2348012345678@example.test', name: 'Ada Obi', phonenumber: '+2348012345678' },
+      customizations: { title: 'Dee Rocket Hotel', description: 'Studio Apartment, Thu 24 Dec to Fri 25 Dec' }, meta: { source: 'alejo-whatsapp' } });
+  });
+  await test('where the guest can book here, the reply invites them to; otherwise it gives the booking page', () => {
+    const said = { reply: 'Free Thu 24 Dec:\n• Studio: ₦30,750' + F.BOOK_HINT, ask_contact: false, kind: 'question', book: true };
+    const here = F.forWhatsApp(said, url, true); assert.ok(/book right here/.test(here) && !here.includes(url) && !/button/.test(here), here);
+    assert.ok(F.forWhatsApp(said, url, false).includes(url));
+    assert.ok(!/book right here/.test(F.forWhatsApp({ reply: 'Check-in is from 2 PM.', ask_contact: false, kind: 'question', book: false }, url, true)));
+    assert.ok(!/book right here/.test(F.forWhatsApp({ reply: 'Call 112.', ask_contact: true, kind: 'emergency', book: true }, url, true)));
   });
 
   console.log(`\n${n} tests passed`);

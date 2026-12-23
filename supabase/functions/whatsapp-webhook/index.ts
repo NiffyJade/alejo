@@ -1,7 +1,7 @@
 // @ts-nocheck (the two blocks between the pure/wa markers are plain JavaScript so Node can test them)
 // A hotel's WhatsApp Business number talks to Alejo here (sql/073_whatsapp.sql).
 //   GET   Meta's one-time check when the webhook is saved in the Meta app (answers the challenge if the verify token matches)
-//   POST  a message from a guest. Meta's signature (X-Hub-Signature-256, made with the app secret) is checked first; then the answer is
+//   POST  a message from a guest (or a tap on one of our buttons). Meta's signature (X-Hub-Signature-256, made with the app secret) is checked first; then the answer is
 //         worked out the same way the website chat works it out (same facts, same room counts, same rules) and sent back over WhatsApp.
 //         A question the AI cannot answer, a complaint, a request or an emergency goes to the staff group and the Inbox with the guest's number.
 // Deployed with verify_jwt off (Meta has no login); the signature is the lock. Secrets (edge-function secrets, never in the repo):
@@ -187,6 +187,8 @@ function dayIn(message, today) {                      // "tonight", "tomorrow", 
   let t = " " + String(message || "").toLowerCase().replace(/[,.!?]/g, " ") + " ";
   const found = new Set(), mon = MONTHS.join("|");
   const fixed = (d, m) => { const y = Number(today.slice(0, 4)); for (const yy of [y, y + 1]) { const iso = `${yy}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`; if (isDate(iso) && iso >= today) return iso; } return null; };
+  // "24 to 26 Dec", "10-12 March": a stay, two days. Both count, so no single day overrides the dates the visitor gave.
+  t = t.replace(new RegExp("\\b(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:-|\u2013|to|till|until|through|and)\\s*(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(" + mon + ")[a-z]*\\b", "g"), (_m, d1, d2, m) => { found.add(fixed(Number(d1), MONTHS.indexOf(m) + 1)); found.add(fixed(Number(d2), MONTHS.indexOf(m) + 1)); return " "; });
   t = t.replace(new RegExp("\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(" + mon + ")[a-z]*\\b", "g"), (_m, d, m) => { found.add(fixed(Number(d), MONTHS.indexOf(m) + 1)); return " "; });
   t = t.replace(new RegExp("\\b(" + mon + ")[a-z]*\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b", "g"), (_m, m, d) => { found.add(fixed(Number(d), MONTHS.indexOf(m) + 1)); return " "; });
   t = t.replace(/\b(\d{1,2})(?:st|nd|rd|th)\b/g, (_m, d) => {   // only a day of the month: the next time it comes round, today included
@@ -245,7 +247,11 @@ function textOf(m) {                                  // typed text, or the labe
   if (m.type === "interactive") { const i = m.interactive || {}; return clip((i.button_reply && i.button_reply.title) || (i.list_reply && i.list_reply.title), 500); }
   return "";
 }
-function incoming(payload) {                          // every guest message in one webhook call: [{ numberId, from, name, id, type, text }]
+function buttonOf(m) {                                // the id of the button / list row the guest tapped (ours: wa_confirm, wa_change), else ""
+  const i = (m.type === "interactive" && m.interactive) || {};
+  return clip((i.button_reply && i.button_reply.id) || (i.list_reply && i.list_reply.id), 40);
+}
+function incoming(payload) {                          // every guest message in one webhook call: [{ numberId, from, name, id, type, text, button }]
   const out = [];
   for (const e of payload && Array.isArray(payload.entry) ? payload.entry : [])
     for (const c of e && Array.isArray(e.changes) ? e.changes : []) {
@@ -257,23 +263,79 @@ function incoming(payload) {                          // every guest message in 
         if (!m || !m.id || !m.from) continue;
         const from = clip(m.from, 20).replace(/\D/g, "");
         if (from.length < 7) continue;
-        out.push({ numberId, from, name: names[m.from] || "", id: clip(m.id, 120), type: clip(m.type, 20), text: textOf(m) });
+        out.push({ numberId, from, name: names[m.from] || "", id: clip(m.id, 120), type: clip(m.type, 20), text: textOf(m), button: buttonOf(m) });
       }
     }
   return out;
 }
 const phoneOf = (waId) => "+" + String(waId).replace(/\D/g, "");
-// What goes back over WhatsApp. The website chat's wording points at a button; here the booking page is a link, and a guest who is
-// asked to "leave a name and number" is told staff will reply here instead (we already have their number).
-function forWhatsApp(said, bookingUrl) {
+// What goes back over WhatsApp. The website chat's wording points at a button; here the booking page is a link (or, where the guest can
+// book and pay right here, an invitation to), and a guest who is asked to "leave a name and number" is told staff will reply here
+// instead (we already have their number).
+function forWhatsApp(said, bookingUrl, inChat) {
   let t = String(said.reply || "").split(BOOK_HINT).join("");
   if (said.ask_contact) t = t.replace(/Leave your name and (?:phone )?number[^.]*\./i, said.kind === "emergency" ? "I have alerted the front desk and they will call you on this number." : "I have passed this to the front desk and they will reply to you here.");
   t = t.trim();
-  if (said.book && bookingUrl && said.kind !== "emergency") t += "\n\nTo book, use our booking page: " + bookingUrl + "\nYou can choose more than one room in one booking.";
+  if (said.book && said.kind !== "emergency") {
+    if (inChat) t += "\n\nTo book right here, tell me the room and your dates (for example: Book the studio from 24 to 26 Dec) and I will send a secure payment link.";
+    else if (bookingUrl) t += "\n\nTo book, use our booking page: " + bookingUrl + "\nYou can choose more than one room in one booking.";
+  }
   return t.slice(0, 3800);
 }
 function historyFrom(rows, now) {                     // the last few turns of this chat, newest last; older than six hours is a new conversation
   return cleanHistory((rows || []).filter((r) => now - Date.parse(r.at) < 6 * 3600 * 1000).map((r) => ({ role: r.direction === "in" ? "user" : "assistant", content: r.body })));
+}
+
+// ---- booking and paying on WhatsApp
+const COUNT_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+function qtyIn(message) {                             // "2 rooms", "three studios", "book 2 deluxe rooms"; never "2 bed apartment" (a room's name) or "3 nights"
+  const m = /\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:x\s*)?(?!-?\s*bed\b)(?:[a-z]+\s+){0,2}?(?:rooms?|apartments?|suites?|studios?|chalets?)\b/.exec(String(message || "").toLowerCase());
+  if (!m) return null;
+  const n = COUNT_WORDS[m[1]] || Number(m[1]);
+  return n >= 1 && n <= 10 ? n : null;
+}
+const wantsBook = (message) => {
+  const t = String(message || "").toLowerCase();
+  if (changesBooking(t)) return false;
+  return /\b(book|reserve|reservation)\b/.test(t) || /\bi (?:would |'d )?(?:like|want|need|wanna) (?:to )?(?:stay|sleep|a room|rooms?)\b/.test(t) || /\bi(?:'ll| will) take (?:it|the|a|this|that)\b/.test(t);
+};
+function nameIn(message) {                            // "my name is Ada Obi" -> "Ada Obi"
+  const m = /\b(?:my name is|name is|name:|under the name|call me)\s+([a-z][a-z .'-]{1,58})/i.exec(String(message || ""));
+  if (!m) return null;
+  const n = m[1].replace(/\b(?:please|thanks|thank you|and|for|from|on)\b.*$/i, "").replace(/\s+/g, " ").trim();
+  return n.length >= 2 ? titleCase(n) : null;
+}
+const titleCase = (s) => String(s).toLowerCase().replace(/(^|[\s'-])(\p{L})/gu, (_x, a, b) => a + b.toUpperCase());
+// the guest has just been asked "what name should the booking be under?" and answers with the bare name: "ada obi"
+const NOT_A_NAME = /\b(?:yes|yeah|yep|no|nope|ok|okay|hi|hello|hey|thanks|thank|you|please|cancel|stop|change|confirm|confirmed|pay|proceed|continue|book|booking|help|price|prices|room|rooms|studio|apartment|suite|deluxe|chalet|executive|standard|night|nights|dec|december|jan|january|feb|february|mar|march|today|tomorrow|how|what|when|where|why|who|can|could|do|does|is|are|will|would|the|a|an|i|my|me|we|it|to|for|of|and|with|bed|available|free|cost|much)\b/i;
+function plainName(message) {
+  const t = String(message || "").replace(/\s+/g, " ").trim();
+  if (!/^\p{L}[\p{L} .'-]{1,58}$/u.test(t)) return null;        // letters only: no digits, ?, @ or links
+  const words = t.split(" ");
+  if (words.length > 5 || NOT_A_NAME.test(t)) return null;
+  return titleCase(t.replace(/\.+$/, ""));
+}
+const confirmsTyped = (message) => /^\s*(yes|yeah|yep|confirm|confirmed|ok|okay|proceed|pay|go ahead|continue)\W*$/i.test(String(message || ""));
+const cancelsTyped = (message) => /^\s*(cancel|stop|never ?mind|forget it|no thanks?|no)\W*$/i.test(String(message || ""));
+const looksLikeQuestion = (message) => /\?|^\s*(how|what|when|where|why|do|does|is|are|can|could)\b/i.test(String(message || ""));
+function roomIdFor(type, roomMap) {                   // the hotel website's id for a room type: the lowest id that maps to it
+  const ids = Object.keys(roomMap || {}).filter((id) => String((roomMap[id] || {}).type || "").toLowerCase() === String(type).toLowerCase());
+  return ids.sort((a, b) => Number(a) - Number(b) || a.localeCompare(b))[0] || null;
+}
+function quote(prices, type, qty, ci, co) {           // the price for the stay, worked out the way website_book works it out
+  const rate = Number(prices[type]), nights = nightsBetween(ci, co);
+  return rate > 0 && nights > 0 ? { rate, nights, total: Math.round(rate * qty * nights * 100) / 100 } : null;
+}
+function summaryText({ label: roomName, qty, ci, co, nights, total, name }) {
+  return `${qty > 1 ? qty + " × " : ""}${roomName}\n${dayLabel(ci)} to ${dayLabel(co)} (${nights} night${nights === 1 ? "" : "s"})\nTotal: ${money(total)}\nName on the booking: ${name}\n\nPay securely with Flutterwave (card, bank transfer or USSD) to confirm. To change the name, say "my name is ...".`;
+}
+const buttonsMessage = (to, body, buttons) => ({ to, type: "interactive", interactive: { type: "button", body: { text: String(body).slice(0, 1000) },
+  action: { buttons: buttons.slice(0, 3).map(([id, title]) => ({ type: "reply", reply: { id, title: String(title).slice(0, 20) } })) } } });
+const randomHex = (n) => hex(crypto.getRandomValues(new Uint8Array(n)));
+const orderRef = (slug) => `${slug}-wa-${randomHex(5)}`;   // must start with "<slug>-": sql/048's flw_receive only accepts those
+function paymentRequest({ ref, amount, name, waId, email, redirect, title, description }) {   // body for Flutterwave's POST /v3/payments
+  return { tx_ref: ref, amount, currency: "NGN", redirect_url: redirect, customer: { email, name, phonenumber: "+" + String(waId).replace(/\D/g, "") },
+    customizations: { title: clip(title, 40), description: clip(description, 100) }, meta: { source: "alejo-whatsapp" } };
 }
 // ---- wa:end
 
@@ -310,10 +372,22 @@ async function graph(numberId: string, payload: Record<string, unknown>): Promis
 }
 const sendText = (numberId: string, to: string, body: string) => graph(numberId, { to, type: "text", text: { body, preview_url: true } });
 
-async function handle(m: { numberId: string; from: string; name: string; id: string; type: string; text: string }) {
+// a Flutterwave payment link made with the hotel's own account; null when Flutterwave says no (the key is never logged)
+async function paymentLink(secretKey: string, body: Record<string, unknown>): Promise<string | null> {
+  try {
+    const r = await fetch("https://api.flutterwave.com/v3/payments", {
+      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + secretKey }, body: JSON.stringify(body), signal: AbortSignal.timeout(15000),
+    });
+    const out = await r.json().catch(() => ({}));
+    if (!r.ok || out?.status !== "success" || !/^https:\/\//.test(out?.data?.link || "")) { console.error("flutterwave link", r.status, out?.status, String(out?.message || "").slice(0, 120)); return null; }
+    return out.data.link;
+  } catch (e) { console.error("flutterwave link failed", String(e)); return null; }
+}
+
+async function handle(m: { numberId: string; from: string; name: string; id: string; type: string; text: string; button: string }) {
   const { data: num } = await db.from("whatsapp_numbers").select("hotel_id,active").eq("phone_number_id", m.numberId).maybeSingle();
   if (!num || !num.active) return;                               // a number we do not serve: say nothing
-  const { data: hotel } = await db.from("hotels").select("id,name,timezone,active,staff_chat_id").eq("id", num.hotel_id).maybeSingle();
+  const { data: hotel } = await db.from("hotels").select("id,name,slug,timezone,active,staff_chat_id").eq("id", num.hotel_id).maybeSingle();
   if (!hotel || !hotel.active) return;
 
   // each message once: Meta sends it again when it has not heard back in time
@@ -321,11 +395,11 @@ async function handle(m: { numberId: string; from: string; name: string; id: str
   if (dup) { if (dup.code === "23505") return; throw new Error("whatsapp_messages: " + dup.message); }
   await graph(m.numberId, { status: "read", message_id: m.id, typing_indicator: { type: "text" } });   // blue ticks and "typing…"; if Meta refuses, the reply still goes
 
-  const say = async (text: string, outcomeIs: string | null) => {
-    await sendText(m.numberId, m.from, text);
+  const log = async (text: string, outcomeIs: string | null) => {
     const { error } = await db.from("whatsapp_messages").insert({ hotel_id: hotel.id, wa_id: m.from, number_id: m.numberId, direction: "out", body: text.slice(0, 2000), outcome: outcomeIs });
     if (error) console.error("whatsapp_messages out", error.message);
   };
+  const say = async (text: string, outcomeIs: string | null) => { await sendText(m.numberId, m.from, text); await log(text, outcomeIs); };
   if (!m.text) { await say("I can read typed messages only for now. Please type your question.", null); return; }
 
   const { data: allowed, error: allowErr } = await db.rpc("web_allow", { p_hotel: hotel.id, p_kind: "whatsapp", p_who: m.from, p_per_who: 40, p_per_hotel: 600, p_minutes: 60 });
@@ -337,16 +411,70 @@ async function handle(m: { numberId: string; from: string; name: string; id: str
   const settings = Object.fromEntries((settingRows || []).map((r) => [r.key, String(r.value ?? "").trim()]));
   const hotelName = settings.HOTEL_NAME || hotel.name, phone = settings.HOTEL_PHONE || "";
   const tz = hotel.timezone || "Africa/Lagos", today = new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date());
-  const [kn, rt, ph, past] = await Promise.all([
+  const [kn, rt, ph, past, sec, dr] = await Promise.all([
     db.from("knowledge_entries").select("question,answer").eq("hotel_id", hotel.id).limit(1000),
     db.from("room_types").select("name,nightly_rate").eq("hotel_id", hotel.id).eq("active", true).order("nightly_rate"),
     db.from("hotel_photos").select("subject").eq("hotel_id", hotel.id).order("subject").limit(1000),
     db.from("whatsapp_messages").select("direction,body,at,wa_message_id").eq("hotel_id", hotel.id).eq("wa_id", m.from).order("at", { ascending: false }).limit(9),
+    db.from("hotel_secrets").select("flutterwave_secret_key").eq("hotel_id", hotel.id).maybeSingle(),
+    db.from("whatsapp_drafts").select("*").eq("hotel_id", hotel.id).eq("wa_id", m.from).maybeSingle(),
   ]);
   if (kn.error || rt.error) throw new Error("data: " + (kn.error || rt.error).message);
   const prices = roomPrices(rt.data, channel?.room_map), labels = roomLabels(channel?.room_map);
   const pictures = pictureNames((ph.data || []).map((r) => r.subject), labels);
   const history = historyFrom((past.data || []).filter((r) => r.wa_message_id !== m.id).reverse(), Date.now());
+
+  // ---- booking and paying here: only for a hotel with a website booking channel (its room list) AND its Flutterwave key
+  const roomMap = channel?.room_map || {}, flwKey = sec.data?.flutterwave_secret_key || "";
+  const bookable = !!flwKey && Object.keys(roomMap).length > 0;
+  const draft = dr.data && Date.now() - Date.parse(dr.data.updated_at) < 3 * 3600 * 1000 ? dr.data : null;
+  const typeOfId = (id: string) => String((roomMap[id] || {}).type || "");
+  const keepDraft = async (d: Record<string, unknown>) => { await db.from("whatsapp_drafts").upsert({ hotel_id: hotel.id, wa_id: m.from, ...d, updated_at: new Date().toISOString() }, { onConflict: "hotel_id,wa_id" }); };
+  const dropDraft = async () => { await db.from("whatsapp_drafts").delete().eq("hotel_id", hotel.id).eq("wa_id", m.from); };
+  const complete = (d: any) => !!(d && d.check_in && d.check_out && d.room_id && typeOfId(d.room_id) && validStay(d.check_in, d.check_out, today));
+  const nameOf = (d: any) => clip((d && d.name) || m.name, 60) || "WhatsApp guest";
+
+  const askButtons = async (d: any) => {                          // the summary with its two buttons
+    const type = typeOfId(d.room_id), q = quote(prices, type, d.qty, d.check_in, d.check_out);
+    if (!q) { await say("Sorry, I cannot work out that price. The front desk will help you.", "staff"); return; }
+    const body = summaryText({ label: label(labels, type), qty: d.qty, ci: d.check_in, co: d.check_out, nights: q.nights, total: q.total, name: nameOf(d) });
+    await graph(m.numberId, buttonsMessage(m.from, body, [["wa_confirm", "Confirm and pay"], ["wa_change", "Change"]]));
+    await log(body, "answered");
+  };
+  const confirmAndPay = async (d: any) => {
+    if (!complete(d)) { await say("Let us start again. Which dates and which room would you like?", null); return; }
+    const type = typeOfId(d.room_id), q = quote(prices, type, d.qty, d.check_in, d.check_out);
+    if (!q || q.total > 5_000_000) { await say("Sorry, I cannot take that payment here. The front desk will help you.", "staff"); return; }
+    const { data: chk, error: chkErr } = await db.rpc("web_check", { p_hotel: hotel.id, p_token: "wa-" + m.from, p_who: m.from, p_check_in: d.check_in, p_check_out: d.check_out,
+      p_rooms: [{ id: d.room_id, qty: String(d.qty) }], p_hold: true, p_phone: m.from, p_minutes: 30 });
+    if (chkErr) throw new Error("web_check: " + chkErr.message);
+    if (Array.isArray(chk?.full) && chk.full.length) { await keepDraft({ ...d, room_id: null }); await say("Sorry, that room has just been taken for those dates. Would you like another room, or other dates?", null); return; }
+    const ref = orderRef(hotel.slug), name = nameOf(d), origin = (() => { try { return new URL(channel?.booking_url || "").origin; } catch { return "https://alejo-nine.vercel.app"; } })();
+    const link = await paymentLink(flwKey, paymentRequest({ ref, amount: q.total, name, waId: m.from, email: `guest+${m.from}@alejo-nine.vercel.app`, redirect: origin,
+      title: hotelName, description: `${d.qty > 1 ? d.qty + " × " : ""}${label(labels, type)}, ${dayLabel(d.check_in)} to ${dayLabel(d.check_out)}` }));
+    if (!link) {
+      await db.from("escalations").insert({ hotel_id: hotel.id, question: "WhatsApp: I tried to book " + label(labels, type) + " " + d.check_in + " to " + d.check_out + " and the payment link could not be made", kind: "request", category: "booking", caller_name: m.name || "WhatsApp guest", caller_phone: phoneOf(m.from) });
+      await tellStaff(hotel, `⚠️ WhatsApp booking: ${m.name || "a guest"} (${phoneOf(m.from)}) wanted ${label(labels, type)}, ${d.check_in} to ${d.check_out}, but the Flutterwave payment link could not be made. Please follow up.`);
+      await say("Sorry, I could not make the payment link just now. I have told the front desk and they will reply to you here." + (channel?.booking_url ? "\nYou can also book on " + channel.booking_url : ""), "staff");
+      return;
+    }
+    const { error: orderErr } = await db.from("whatsapp_orders").insert({ ref, hotel_id: hotel.id, wa_id: m.from, number_id: m.numberId, name, email: `guest+${m.from}@alejo-nine.vercel.app`,
+      check_in: d.check_in, check_out: d.check_out, rooms: [{ id: d.room_id, qty: d.qty }], amount: q.total, link, expires_at: new Date(Date.now() + 30 * 60000).toISOString() });
+    if (orderErr) throw new Error("whatsapp_orders: " + orderErr.message);    // the guest has not been sent the link, so nothing is paid for without a record
+    await dropDraft();
+    await say(`Tap to pay ${money(q.total)} securely with Flutterwave:\n${link}\n\nYour room is held for 30 minutes. I will confirm your booking here as soon as the payment is received.`, "answered");
+  };
+
+  if (bookable && m.button === "wa_change") { await dropDraft(); await say("No problem. Which dates and which room would you like?", null); return; }
+  if (bookable && (m.button === "wa_confirm" || (complete(draft) && draft.name && confirmsTyped(m.text)))) { await confirmAndPay(draft); return; }
+  if (bookable && draft && cancelsTyped(m.text)) { await dropDraft(); await say("Okay, I have cancelled that. Is there anything else I can help with?", null); return; }
+
+  // the room and dates are settled and the guest has been asked for a name: a bare name is the answer
+  if (bookable && draft && complete(draft) && !draft.name && !m.button) {
+    const nm = nameIn(m.text) || (namedRooms(m.text, prices, labels).length ? null : plainName(m.text));
+    if (nm) { const d = { check_in: draft.check_in, check_out: draft.check_out, room_id: draft.room_id, qty: draft.qty, name: nm }; await keepDraft(d); await askButtons(d); return; }
+    if (confirmsTyped(m.text)) { await say("What name should the booking be under?", null); return; }
+  }
 
   let model = null;
   try {
@@ -362,6 +490,41 @@ async function handle(m: { numberId: string; from: string; name: string; id: str
   } catch (e) { console.error("cohere failed", String(e)); }
   const named = namedRooms(m.text, prices, labels);
   model = fixStay(model, m.text, today);
+
+  if (bookable) {                                                 // a booking in progress, or a guest who says they want to book
+    const dates = model && validStay(model.check_in, model.check_out, today) ? { ci: model.check_in, co: model.check_out } : null;
+    const types = named.filter((t) => roomIdFor(t, roomMap)), qty = qtyIn(m.text), name = nameIn(m.text), starts = wantsBook(m.text);
+    const progress = !!(dates || types.length || qty || name);
+    if ((starts || (draft && progress && !looksLikeQuestion(m.text))) && !(model && model.kind === "emergency")) {
+      const d: any = { check_in: draft?.check_in ?? null, check_out: draft?.check_out ?? null, room_id: draft?.room_id ?? null, qty: draft?.qty ?? 1, name: draft?.name ?? null };
+      if (dates) { d.check_in = dates.ci; d.check_out = dates.co; }
+      if (qty) d.qty = qty;
+      if (name) d.name = name;
+      if (types.length === 1) d.room_id = roomIdFor(types[0], roomMap);
+      await keepDraft(d);
+      if (types.length > 1) {
+        await say("Which one would you like?\n" + types.map((t) => `• ${label(labels, t)}${prices[t] == null ? "" : ": " + money(prices[t]) + " a night"}`).join("\n"), null);
+        return;
+      }
+      if (!d.check_in) { await say("Which dates would you like? For example: 24 to 26 Dec." + (d.room_id ? "" : " And which room?"), null); return; }
+      const { data: rows, error: avErr } = await db.rpc("web_availability", { p_hotel: hotel.id, p_check_in: d.check_in, p_check_out: d.check_out, p_token: "" });
+      if (avErr) throw new Error("web_availability: " + avErr.message);
+      if (!d.room_id) { await say(availabilityText(rows, prices, d.check_in, d.check_out, labels, null) + "\n\nWhich room would you like? Just type its name.", "answered"); return; }
+      const type = typeOfId(d.room_id), free = (rows || []).find((r: any) => r.room_type === type);
+      if (!free || free.available_rooms < d.qty) {
+        await keepDraft({ ...d, room_id: null });
+        await say(availabilityText(rows, prices, d.check_in, d.check_out, labels, [type]) + "\n\nWould you like another room, or other dates?", "answered");
+        return;
+      }
+      if (!d.name) {                                              // never the WhatsApp profile name: it is often a nickname or a business tag
+        await say(`${d.qty > 1 ? d.qty + " × " : ""}${label(labels, type)} is free for ${dayLabel(d.check_in)} to ${dayLabel(d.check_out)}. What name should the booking be under?`, "answered");
+        return;
+      }
+      await askButtons(d);
+      return;
+    }
+  }
+
   let availability = null;
   if (model && validStay(model.check_in, model.check_out, today)) {
     const { data, error } = await db.rpc("web_availability", { p_hotel: hotel.id, p_check_in: model.check_in, p_check_out: model.check_out, p_token: "" });
@@ -389,7 +552,7 @@ async function handle(m: { numberId: string; from: string; name: string; id: str
     if (error) throw new Error("escalation: " + error.message);
     await tellStaff(hotel, `${said.kind === "emergency" ? "🚨 EMERGENCY" : "💬"} WhatsApp (${said.kind})\n${who}, ${phoneOf(m.from)}\n${m.text}\nPlease reply to them on WhatsApp or call, then mark it done in your Alejo Inbox.`);
   }
-  await say(forWhatsApp(said, channel?.booking_url), outcome(model, { availability, photos, priced, staffNeeded: said.ask_contact }));
+  await say(forWhatsApp(said, channel?.booking_url, bookable), outcome(model, { availability, photos, priced, staffNeeded: said.ask_contact }));
   for (const p of photos.slice(0, 6)) await graph(m.numberId, { to: m.from, type: "image", image: { link: p.url, caption: p.name } });
 }
 
