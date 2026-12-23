@@ -84,7 +84,7 @@ Deno.serve(async (req) => {
       const { data } = await db.from("web_channels").select("hotel_id").eq("flw_hash", hash).maybeSingle();
       return reply(data ? 200 : 401);
     }
-    if (charge.status === "successful" && /^[a-z0-9-]+-wa-[0-9a-f]+$/i.test(charge.ref)) {     // one of the WhatsApp payment links
+    if (charge.status === "successful" && (charge.currency || "NGN") === "NGN" && /^[a-z0-9-]+-wa-[0-9a-f]+$/i.test(charge.ref)) {     // one of the WhatsApp payment links
       try {
         const { data: ch } = await db.from("web_channels").select("hotel_id").eq("flw_hash", hash).maybeSingle();
         if (ch?.hotel_id) await completeWhatsApp(ch.hotel_id, charge);

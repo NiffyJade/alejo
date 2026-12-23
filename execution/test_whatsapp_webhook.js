@@ -252,7 +252,7 @@ const test = async (name, fn) => { await fn(); n++; console.log('ok', name); };
     assert.deepStrictEqual(b.interactive.action.buttons[0], { type: 'reply', reply: { id: 'a', title: 'Confirm and pay' } }); assert.strictEqual(b.type, 'interactive');
   });
   await test('the payment reference starts with the hotel slug, which is the only kind the payment webhook accepts', () => {
-    const r = F.orderRef('deerocket'); assert.match(r, /^deerocket-wa-[0-9a-f]{10}$/); assert.notStrictEqual(r, F.orderRef('deerocket'));
+    const r = F.orderRef('deerocket'); assert.match(r, /^deerocket-wa-[0-9a-f]{16}$/); assert.notStrictEqual(r, F.orderRef('deerocket'));
     assert.ok(/^[a-z0-9-]+-wa-[0-9a-f]+$/i.test(r), 'and the Flutterwave webhook recognises it as a WhatsApp order');
   });
   await test('the Flutterwave payment request', () => {

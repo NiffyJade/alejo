@@ -22,6 +22,7 @@ OUT.mkdir(parents=True)
 for name in ("index.html", "site.css", "site.js", "widget.js", "desk.html", "desk.js", "favicon.svg", "favicon-32.png", "favicon.ico", "apple-touch-icon.png"):
     shutil.copy2(SRC / name, OUT / name)
 shutil.copytree(SRC / "app", OUT / "app")
+shutil.copytree(SRC / "pay", OUT / "pay")           # the WhatsApp payment page (a guest's link from the chat)
 if (SRC / ".well-known").is_dir():                # proves the Android app (mobile/) belongs to this site
     shutil.copytree(SRC / ".well-known", OUT / ".well-known")
 
@@ -33,7 +34,7 @@ for page in [OUT / "index.html", *OUT.glob("app/*.html")]:
 for ref in sorted(used):
     shutil.copy2(SRC / ref, OUT / ref)
 
-(OUT / "robots.txt").write_text("User-agent: *\nAllow: /\nDisallow: /app/\n", encoding="utf-8")
+(OUT / "robots.txt").write_text("User-agent: *\nAllow: /\nDisallow: /app/\nDisallow: /pay/\n", encoding="utf-8")
 (OUT / "_headers").write_text(
     "/*\n"
     "  X-Content-Type-Options: nosniff\n"
@@ -42,7 +43,10 @@ for ref in sorted(used):
     "/assets/*\n"
     "  Cache-Control: public, max-age=31536000, immutable\n"
     "/app/*\n"
-    "  X-Robots-Tag: noindex\n",
+    "  X-Robots-Tag: noindex\n"
+    "/pay/*\n"
+    "  X-Robots-Tag: noindex\n"
+    "  Cache-Control: no-store\n",
     encoding="utf-8",
 )
 

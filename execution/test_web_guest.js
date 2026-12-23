@@ -2,7 +2,7 @@
 const fs = require('fs'), path = require('path'), assert = require('assert');
 const src = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'web-guest', 'index.ts'), 'utf8');
 const pure = src.split('// ---- pure:start')[1].split('// ---- pure:end')[0].replace(/^[^\n]*\n/, '');
-const F = new Function(pure + '; return { knowledgeText, roomPrices, roomLabels, pictureNames, wantedPictures, cleanHistory, buildMessages, parseModel, availabilityText, decide, contactFrom, bookingArgs, validStay, clip, outcome, askedRooms, asksToBook, dayIn, asksFree, namedRooms, priceReply, addDay, fixStay, changesBooking };')();
+const F = new Function(pure + '; return { knowledgeText, roomPrices, roomLabels, pictureNames, wantedPictures, cleanHistory, buildMessages, parseModel, availabilityText, decide, contactFrom, bookingArgs, validStay, clip, outcome, askedRooms, asksToBook, dayIn, spanFromNow, asksFree, namedRooms, priceReply, addDay, fixStay, changesBooking };')();
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log('ok', name); };
 const ctx = { today: '2026-12-07', phone: '0800 111', availability: null };
@@ -131,6 +131,25 @@ test('a single day in the visitor\'s own words is found; none or several are not
   assert.strictEqual(d('the 22nd'), '2026-12-22', 'today counts');
   assert.strictEqual(d('from the 25th to the 28th'), null); assert.strictEqual(d('how much is the studio'), null); assert.strictEqual(d('I need 5 rooms'), null);
   assert.strictEqual(d('the 31st of Feb'), null); assert.strictEqual(d(''), null); assert.strictEqual(d(null), null);
+});
+test('"from now till tomorrow" is today to tomorrow, not tomorrow for a night', () => {
+  const today = '2026-12-22';   // a Tuesday
+  const s = (m) => F.spanFromNow(m, today);
+  assert.deepStrictEqual(s('i want to book studio room from now till tomorrow'), ['2026-12-22', '2026-12-23']);
+  assert.deepStrictEqual(s('Room from today until friday'), ['2026-12-22', '2026-12-25']);
+  assert.deepStrictEqual(s('tonight to the 25th please'), ['2026-12-22', '2026-12-25']);
+  assert.deepStrictEqual(s('now - tomorrow'), ['2026-12-22', '2026-12-23']);
+  for (const m of ['book tomorrow', 'now', 'a room now please', 'today', 'from now till yesterday', 'now till the 22nd', 'now to nothing', '', null]) assert.strictEqual(s(m), null, String(m));
+  const model = { check_in: '2026-12-23', check_out: '2026-12-24', can_answer: true, kind: 'question' };
+  const fixed = F.fixStay(model, 'i want to book studio room from now till tomorrow', today);
+  assert.deepStrictEqual([fixed.check_in, fixed.check_out], ['2026-12-22', '2026-12-23'], 'the model started a day late');
+  const right = { check_in: '2026-12-22', check_out: '2026-12-23', can_answer: true };
+  assert.strictEqual(F.fixStay(right, 'room from now till tomorrow', today), right, 'right dates are left alone');
+  const gaveUp = { check_in: null, check_out: null, can_answer: true };
+  assert.deepStrictEqual([F.fixStay(gaveUp, 'a studio from today to friday', today).check_in, F.fixStay(gaveUp, 'a studio from today to friday', today).check_out], ['2026-12-22', '2026-12-25']);
+  assert.strictEqual(F.fixStay(gaveUp, 'is the pool open from now till late tomorrow', today), gaveUp, 'not about rooms: untouched');
+  const staff = { notify_staff: true, check_in: null, check_out: null };
+  assert.strictEqual(F.fixStay(staff, 'room from now till tomorrow', today), staff);
 });
 test('a stay written as a range is not one day: "24 to 26 Dec" keeps the dates the visitor gave', () => {
   const d = (m) => F.dayIn(m, '2026-12-22');

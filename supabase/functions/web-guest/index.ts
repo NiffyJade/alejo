@@ -199,10 +199,23 @@ function dayIn(message, today) {                      // "tonight", "tomorrow", 
   found.delete(null);
   return found.size === 1 ? [...found][0] : null;
 }
+// "from now till tomorrow", "today until friday": a stay that starts today. A visitor who says "now" means today, and the end is the one day named after it.
+function spanFromNow(message, today) {
+  const t = String(message || "").toLowerCase().replace(/[,.!?]/g, " ");
+  const m = /\b(?:right now|now|today|tonight)\s*(?:-|\u2013|to|till|until|through)\s+(.+)$/.exec(t);
+  const end = m ? dayIn(m[1], today) : null;
+  return end && end > today && nightsBetween(today, end) <= 30 ? [today, end] : null;
+}
 // The model's own dates can be wrong ("the 25th" read as next month's). One day named in the visitor's words wins over the model's check-in; the number of nights stays.
 function fixStay(model, message, today) {
   if (model && (model.notify_staff === true || model.kind === "emergency")) return model;
-  const day = dayIn(message, today), has = !!model && validStay(model.check_in, model.check_out, today);
+  const has = !!model && validStay(model.check_in, model.check_out, today);
+  const span = spanFromNow(message, today);
+  if (span && (has || asksFree(message) || /\b(book|booking|reserve|stay|rooms?|studio|suite|deluxe|chalet)\b/i.test(String(message || "")))) {
+    if (has && model.check_in === span[0] && model.check_out === span[1]) return model;
+    return Object.assign({ can_answer: false, notify_staff: false, kind: "question", wants_booking: true, wants_photo: false, photos: [], answer: "" }, model || {}, { check_in: span[0], check_out: span[1] });
+  }
+  const day = dayIn(message, today);
   if (!day || (has ? model.check_in === day : !asksFree(message))) return model;
   const nights = has ? nightsBetween(model.check_in, model.check_out) : 1;
   return Object.assign({ can_answer: false, notify_staff: false, kind: "question", wants_booking: true, wants_photo: false, photos: [], answer: "" }, model || {}, { check_in: day, check_out: addDay(day, nights) });

@@ -201,10 +201,23 @@ function dayIn(message, today) {                      // "tonight", "tomorrow", 
   found.delete(null);
   return found.size === 1 ? [...found][0] : null;
 }
+// "from now till tomorrow", "today until friday": a stay that starts today. A visitor who says "now" means today, and the end is the one day named after it.
+function spanFromNow(message, today) {
+  const t = String(message || "").toLowerCase().replace(/[,.!?]/g, " ");
+  const m = /\b(?:right now|now|today|tonight)\s*(?:-|\u2013|to|till|until|through)\s+(.+)$/.exec(t);
+  const end = m ? dayIn(m[1], today) : null;
+  return end && end > today && nightsBetween(today, end) <= 30 ? [today, end] : null;
+}
 // The model's own dates can be wrong ("the 25th" read as next month's). One day named in the visitor's words wins over the model's check-in; the number of nights stays.
 function fixStay(model, message, today) {
   if (model && (model.notify_staff === true || model.kind === "emergency")) return model;
-  const day = dayIn(message, today), has = !!model && validStay(model.check_in, model.check_out, today);
+  const has = !!model && validStay(model.check_in, model.check_out, today);
+  const span = spanFromNow(message, today);
+  if (span && (has || asksFree(message) || /\b(book|booking|reserve|stay|rooms?|studio|suite|deluxe|chalet)\b/i.test(String(message || "")))) {
+    if (has && model.check_in === span[0] && model.check_out === span[1]) return model;
+    return Object.assign({ can_answer: false, notify_staff: false, kind: "question", wants_booking: true, wants_photo: false, photos: [], answer: "" }, model || {}, { check_in: span[0], check_out: span[1] });
+  }
+  const day = dayIn(message, today);
   if (!day || (has ? model.check_in === day : !asksFree(message))) return model;
   const nights = has ? nightsBetween(model.check_in, model.check_out) : 1;
   return Object.assign({ can_answer: false, notify_staff: false, kind: "question", wants_booking: true, wants_photo: false, photos: [], answer: "" }, model || {}, { check_in: day, check_out: addDay(day, nights) });
@@ -333,7 +346,7 @@ function summaryText({ label: roomName, qty, ci, co, nights, total, name, lang }
 const buttonsMessage = (to, body, buttons) => ({ to, type: "interactive", interactive: { type: "button", body: { text: String(body).slice(0, 1000) },
   action: { buttons: buttons.slice(0, 3).map(([id, title]) => ({ type: "reply", reply: { id, title: String(title).slice(0, 20) } })) } } });
 const randomHex = (n) => hex(crypto.getRandomValues(new Uint8Array(n)));
-const orderRef = (slug) => `${slug}-wa-${randomHex(5)}`;   // must start with "<slug>-": sql/048's flw_receive only accepts those
+const orderRef = (slug) => `${slug}-wa-${randomHex(8)}`;   // must start with "<slug>-": sql/048's flw_receive only accepts those
 function paymentRequest({ ref, amount, name, waId, email, redirect, title, description }) {   // body for Flutterwave's POST /v3/payments
   return { tx_ref: ref, amount, currency: "NGN", redirect_url: redirect, customer: { email, name, phonenumber: "+" + String(waId).replace(/\D/g, "") },
     customizations: { title: clip(title, 40), description: clip(description, 100) }, meta: { source: "alejo-whatsapp" } };
@@ -584,7 +597,7 @@ async function handle(m: { numberId: string; from: string; name: string; id: str
     db.from("room_types").select("name,nightly_rate").eq("hotel_id", hotel.id).eq("active", true).order("nightly_rate"),
     db.from("hotel_photos").select("subject").eq("hotel_id", hotel.id).order("subject").limit(1000),
     db.from("whatsapp_messages").select("direction,body,at,wa_message_id").eq("hotel_id", hotel.id).eq("wa_id", m.from).order("at", { ascending: false }).limit(20),
-    db.from("hotel_secrets").select("flutterwave_secret_key").eq("hotel_id", hotel.id).maybeSingle(),
+    db.from("hotel_secrets").select("flutterwave_secret_key,flutterwave_public_key").eq("hotel_id", hotel.id).maybeSingle(),
     db.from("whatsapp_drafts").select("*").eq("hotel_id", hotel.id).eq("wa_id", m.from).maybeSingle(),
   ]);
   if (kn.error || rt.error) throw new Error("data: " + (kn.error || rt.error).message);
@@ -594,8 +607,8 @@ async function handle(m: { numberId: string; from: string; name: string; id: str
   const lang = langOf(m.text, (past.data || []).filter((r) => r.direction === "in" && r.wa_message_id !== m.id).map((r) => r.body));    // newest first
 
   // ---- booking and paying here: only for a hotel with a website booking channel (its room list) AND its Flutterwave key
-  const roomMap = channel?.room_map || {}, flwKey = sec.data?.flutterwave_secret_key || "";
-  const bookable = !!flwKey && Object.keys(roomMap).length > 0;
+  const roomMap = channel?.room_map || {}, flwKey = sec.data?.flutterwave_secret_key || "", flwPub = sec.data?.flutterwave_public_key || "";
+  const bookable = !!(flwPub || flwKey) && Object.keys(roomMap).length > 0;
   const draft = dr.data && Date.now() - Date.parse(dr.data.updated_at) < 3 * 3600 * 1000 ? dr.data : null;
   const typeOfId = (id: string) => String((roomMap[id] || {}).type || "");
   const keepDraft = async (d: Record<string, unknown>) => { await db.from("whatsapp_drafts").upsert({ hotel_id: hotel.id, wa_id: m.from, ...d, updated_at: new Date().toISOString() }, { onConflict: "hotel_id,wa_id" }); };
@@ -619,7 +632,7 @@ async function handle(m: { numberId: string; from: string; name: string; id: str
     if (chkErr) throw new Error("web_check: " + chkErr.message);
     if (Array.isArray(chk?.full) && chk.full.length) { await keepDraft({ ...d, room_id: null }); await say(T(lang, "taken"), null); return; }
     const ref = orderRef(hotel.slug), name = nameOf(d), origin = (() => { try { return new URL(channel?.booking_url || "").origin; } catch { return "https://alejo-nine.vercel.app"; } })();
-    const link = await paymentLink(flwKey, paymentRequest({ ref, amount: q.total, name, waId: m.from, email: `guest+${m.from}@alejo-nine.vercel.app`, redirect: origin,
+    const link = flwPub ? `https://alejo-nine.vercel.app/pay/?ref=${ref}` : await paymentLink(flwKey, paymentRequest({ ref, amount: q.total, name, waId: m.from, email: `guest+${m.from}@alejo-nine.vercel.app`, redirect: origin,
       title: hotelName, description: `${d.qty > 1 ? d.qty + " × " : ""}${label(labels, type)}, ${dayLabel(d.check_in)} to ${dayLabel(d.check_out)}` }));
     if (!link) {
       await db.from("escalations").insert({ hotel_id: hotel.id, question: "WhatsApp: I tried to book " + label(labels, type) + " " + d.check_in + " to " + d.check_out + " and the payment link could not be made", kind: "request", category: "booking", caller_name: m.name || "WhatsApp guest", caller_phone: phoneOf(m.from) });

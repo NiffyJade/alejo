@@ -1,0 +1,26 @@
+/* The payment page a guest reaches from WhatsApp: one column, one decision. Flat colour, no rules, no shadows. */
+:root { --ink: #14172b; --muted: #4d5468; --ground: #f4f5f9; --sheet: #fff; --go: #16a34a; --go-ink: #fff; --bad: #b42318; --bad-soft: #fdecea; --ok-soft: #e3f4ea; --ok: #17753f; --field: #eef0f5;
+  --font: "General Sans", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; min-height: 100vh; background: var(--ground); color: var(--ink); font: 17px/1.5 var(--font); display: flex; justify-content: center; align-items: flex-start; padding: 16px; }
+.sheet { width: 100%; max-width: 480px; background: var(--sheet); border-radius: 24px; padding: 28px 24px 32px; margin-top: 4vh; }
+h1 { font-size: 28px; line-height: 1.15; margin: 0 0 4px; letter-spacing: -0.02em; }
+.hotel { color: var(--muted); margin: 0 0 24px; }
+dl { margin: 0 0 20px; display: grid; gap: 14px; }
+dt { color: var(--muted); font-size: 14px; }
+dd { margin: 2px 0 0; font-size: 18px; }
+.total { background: var(--ground); border-radius: 16px; padding: 16px 18px; margin: 0 0 20px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.total b { font-size: 30px; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+label { display: block; font-size: 14px; color: var(--muted); margin: 0 0 6px; }
+input { width: 100%; font: inherit; padding: 14px 16px; border: 0; border-radius: 12px; background: var(--field); color: var(--ink); margin: 0 0 20px; }
+input:focus-visible, button:focus-visible, a.btn:focus-visible { outline: 3px solid #1a4be0; outline-offset: 2px; }
+button, a.btn { display: block; width: 100%; text-align: center; text-decoration: none; font: inherit; font-weight: 600; font-size: 18px; border: 0; border-radius: 999px; padding: 16px 20px; background: var(--go); color: var(--go-ink); cursor: pointer; }
+button:disabled { opacity: .55; cursor: default; }
+a.btn.quiet { background: var(--field); color: var(--ink); margin-top: 12px; }
+.small { font-size: 14px; color: var(--muted); margin: 16px 0 0; }
+.note { margin: 0; color: var(--muted); }
+.msg { border-radius: 16px; padding: 16px 18px; margin: 0 0 20px; }
+.msg.bad { background: var(--bad-soft); color: var(--bad); }
+.msg.ok { background: var(--ok-soft); color: var(--ok); }
+@media (prefers-reduced-motion: no-preference) { button { transition: transform .08s ease; } button:active:not(:disabled) { transform: scale(.985); } }
