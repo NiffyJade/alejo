@@ -3,6 +3,7 @@
   import sys; sys.path.insert(0, "execution"); import simulate_whatsapp as w
   w.say("I want to book a studio from 10 to 12 March")      # the guest types; returns what the agent answered
   w.tap("wa_confirm", "Confirm and pay")                    # the guest taps a button
+  w.tap_template("wa_rate_5:<booking id>", "Great")         # ... or a button under one of the hotel's template messages
   w.pay(w.last_order()["ref"])                              # Flutterwave tells us the payment went through
   w.cleanup()                                               # delete everything the simulated guest made
 
@@ -87,6 +88,12 @@ def say(text):
 
 def tap(button_id, title):
     since = _send({"type": "interactive", "interactive": {"type": "button_reply", "button_reply": {"id": button_id, "title": title}}})
+    return _answers(since)
+
+
+def tap_template(payload, text):
+    """The guest taps a quick-reply button of one of the hotel's template messages (reminder, thank-you ...)."""
+    since = _send({"type": "button", "button": {"payload": payload, "text": text}})
     return _answers(since)
 
 

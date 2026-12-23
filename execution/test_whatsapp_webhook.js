@@ -6,7 +6,7 @@ const wa = read('whatsapp-webhook'), web = read('web-guest');
 const block = (src, a, b) => src.split(a)[1].split(b)[0];
 const brain = block(wa, '// ---- pure:start', '// ---- pure:end'), webBrain = block(web, '// ---- pure:start', '// ---- pure:end');
 const mine = block(wa, '// ---- wa:start', '// ---- wa:end');
-const F = new Function(brain.replace(/^[^\n]*\n/, '') + mine.replace(/^[^\n]*\n/, '') + '; return { signatureOk, hmacHex, sameText, incoming, textOf, forWhatsApp, historyFrom, phoneOf, decide, BOOK_HINT, availabilityText, qtyIn, wantsBook, nameIn, plainName, confirmsTyped, cancelsTyped, looksLikeQuestion, roomIdFor, quote, summaryText, buttonsMessage, orderRef, paymentRequest, buttonOf, MENU_BUTTONS, menuIntent, roomsLine, myBookingText, checkInText, checkOutText };')();
+const F = new Function(brain.replace(/^[^\n]*\n/, '') + mine.replace(/^[^\n]*\n/, '') + '; return { signatureOk, hmacHex, sameText, incoming, textOf, forWhatsApp, historyFrom, phoneOf, decide, BOOK_HINT, availabilityText, qtyIn, wantsBook, nameIn, plainName, confirmsTyped, cancelsTyped, looksLikeQuestion, roomIdFor, quote, summaryText, buttonsMessage, orderRef, paymentRequest, buttonOf, MENU_BUTTONS, menuIntent, roomsLine, myBookingText, checkInText, checkOutText, ratingText, langOf, W, T, pidginPrice };')();
 let n = 0;
 const test = async (name, fn) => { await fn(); n++; console.log('ok', name); };
 
@@ -159,6 +159,70 @@ const test = async (name, fn) => { await fn(); n++; console.log('ok', name); };
     assert.ok(F.checkOutText({ picked: stay, reason: 'early' }).includes('runs until Sat 26 Dec') && F.checkOutText({ picked: stay, reason: 'early' }).includes('front desk'));
     assert.ok(F.checkOutText({ picked: stay, reason: 'not_checked_in' }).includes('not checked in'));
     assert.ok(F.checkOutText({ picked: null, reason: 'none' }).includes('cannot find a stay in progress'));
+  });
+  await test('the guest\'s language: Pidgin when they write it, English when they ask, and it sticks', () => {
+    assert.strictEqual(F.langOf('Abeg how much be the studio?', []), 'pcm');
+    assert.strictEqual(F.langOf('wetin be the price', []), 'pcm'); assert.strictEqual(F.langOf('I wan book room', []), 'pcm'); assert.strictEqual(F.langOf('how far', []), 'pcm');
+    assert.strictEqual(F.langOf('How much is the studio?', []), 'en'); assert.strictEqual(F.langOf('Do you have a studio on 24 Dec?', []), 'en');
+    assert.strictEqual(F.langOf('Confirm and pay', ['abeg check am for me', 'hello']), 'pcm', 'a button tap keeps the language of the chat');
+    assert.strictEqual(F.langOf('english please', ['abeg abeg']), 'en'); assert.strictEqual(F.langOf('ok', ['english please', 'abeg']), 'en', 'the newest explicit wish wins');
+    assert.strictEqual(F.langOf('pidgin', []), 'pcm');
+    assert.strictEqual(F.langOf('ok', ['a', 'b', 'c', 'd', 'e', 'abeg']), 'en', 'only the last few messages count');
+    assert.strictEqual(F.langOf('', undefined), 'en');
+    for (const w of ['The dey of the week', 'una is spanish', 'tuna and chips']) F.langOf(w, []);   // must not throw
+  });
+  await test('Pidgin has every message English has, and facts are never changed', () => {
+    assert.deepStrictEqual(Object.keys(F.W.pcm).sort(), Object.keys(F.W.en).sort());
+    assert.strictEqual(F.T('xx', 'cancelled'), F.W.en.cancelled, 'an unknown language is English');
+    for (const k of Object.keys(F.W.en)) {
+      const f = F.W.en[k], g = F.W.pcm[k];
+      assert.strictEqual(typeof f, typeof g, k);
+      if (typeof f === 'function') {
+        const args = ['Studio Apartment', 'Thu 24 Dec', 'Sat 26 Dec', 'Ada', 3].slice(0, f.length || 1);
+        const a = f(...args), b = g(...args);
+        assert.ok(typeof a === 'string' && typeof b === 'string' && a !== b, k);
+        for (const x of args) if (typeof x === 'string' && a.includes(x)) assert.ok(b.includes(x), k + ' keeps ' + x);
+      } else assert.notStrictEqual(f, g, k + ' is worded differently');
+    }
+    assert.ok(F.T('pcm', 'tapToPay', '₦61,500', 'https://x.test/pay').includes('₦61,500') && F.T('pcm', 'tapToPay', '₦61,500', 'https://x.test/pay').includes('https://x.test/pay'));
+    assert.ok(F.T('pcm', 'greet', 'Dee Rocket Hotel', true).includes('Dee Rocket Hotel'));
+  });
+  await test('the price replies come out in Pidgin too', () => {
+    assert.strictEqual(F.pidginPrice('Studio Apartment is ₦30,750 a night. Tell me your dates and I will check which rooms are free.'), 'Studio Apartment na ₦30,750 per night. Tell me your dates make I check which rooms dey free.');
+    assert.strictEqual(F.pidginPrice('Here are our rooms:\n• Studio Apartment: ₦30,750 a night\n• Delad Deluxe: ₦41,750 a night\nTell me your dates and I will check which rooms are free.'),
+      'Na our rooms be these:\n• Studio Apartment: ₦30,750 per night\n• Delad Deluxe: ₦41,750 per night\nTell me your dates make I check which rooms dey free.');
+  });
+  await test('Pidgin menu texts say the same things', () => {
+    const labels = { studio: 'Studio Apartment' };
+    const stay = { check_in: '2026-12-24', check_out: '2026-12-26', status: 'booked', guest_name: 'Ada Obi', rooms: [{ room_type: 'Studio', room_number: null, ref: '0F79E031', status: 'booked' }] };
+    const mine = F.myBookingText([stay], labels, 'pcm');
+    assert.ok(mine.includes('Reference: 0F79E031') && mine.includes('Thu 24 Dec to Sat 26 Dec (2 nights)') && mine.includes('make I send your private stay code'), mine);
+    assert.ok(F.myBookingText([], labels, 'pcm').startsWith('I no see any booking'));
+    const pick = { ...stay, codes: [{ room_number: null, room_type: 'Studio', code: '482913' }] };
+    const inn = F.checkInText({ picked: pick, reason: null }, labels, { name: 'Dee', password: 'pw' }, 'pcm');
+    assert.ok(inn.includes('You don check in') && inn.includes('Your private stay code: 482913') && inn.includes('Wi-Fi: Dee / pw'), inn);
+    assert.ok(F.checkInText({ picked: pick, reason: 'too_early' }, labels, null, 'pcm').startsWith('Check-in go open on Thu 24 Dec'));
+    assert.ok(F.checkOutText({ picked: stay, reason: null }, 'pcm').startsWith('Thank you for staying with us, Ada!') && F.checkOutText({ picked: stay, reason: 'early' }, 'pcm').includes('reach Sat 26 Dec'));
+    assert.ok(F.summaryText({ label: 'Studio Apartment', qty: 2, ci: '2026-12-24', co: '2026-12-26', nights: 2, total: 123000, name: 'Ada Obi', lang: 'pcm' }).includes('Name for the booking: Ada Obi'));
+    assert.ok(F.forWhatsApp({ reply: 'Hi', book: true, kind: 'question' }, '', true, 'pcm').includes('I go send you secure payment link'));
+    assert.ok(F.forWhatsApp({ reply: 'Hi', book: true, kind: 'question' }, '', true).includes('I will send a secure payment link'));
+    assert.ok(F.forWhatsApp({ reply: 'No idea. Leave your name and number so staff call you.', ask_contact: true, kind: 'question' }, '', false, 'pcm').includes('dem go reply you here'));
+  });
+  await test('a rating tap is answered in the guest\'s words', () => {
+    const ok = (rating, previous) => ({ ok: true, rating, previous, guest_name: 'Ada Obi' });
+    assert.ok(F.ratingText(ok(5, null), 'en').startsWith('Thank you, Ada! 🙏 I\'m glad'));
+    assert.ok(F.ratingText(ok(3, null), 'en').includes('I have let our manager know'));
+    assert.ok(F.ratingText(ok(1, null), 'en').includes('someone will reach out to you here'));
+    assert.strictEqual(F.ratingText(ok(5, 5), 'en'), 'Thanks, Ada! Your rating of 5 out of 5 is saved.');
+    assert.ok(F.ratingText(ok(1, null), 'pcm').includes('somebody go reach you here') && F.ratingText(ok(5, 5), 'pcm').includes('don save'));
+    assert.ok(F.ratingText({ ok: false, reason: 'not_yours' }, 'en').includes('could not match') && F.ratingText({ ok: false, reason: 'weird' }, 'pcm').includes('no fit save'));
+  });
+  await test('a tap on a template\'s button reaches us as the button\'s payload', () => {
+    const payload = { entry: [{ changes: [{ value: { metadata: { phone_number_id: '111' }, contacts: [{ wa_id: '2348031112222', profile: { name: 'Ada' } }],
+      messages: [{ from: '2348031112222', id: 'wamid.1', type: 'button', button: { payload: 'wa_rate_5:0f79e031-2f25-4e21-a3ed-009b5d93411c', text: 'Great' } }] } }] }] };
+    const [m] = F.incoming(payload);
+    assert.strictEqual(m.button, 'wa_rate_5:0f79e031-2f25-4e21-a3ed-009b5d93411c'); assert.strictEqual(m.text, 'Great'); assert.strictEqual(m.type, 'button');
+    assert.strictEqual(F.menuIntent('Check in', 'wa_checkin'), 'checkin'); assert.strictEqual(F.menuIntent('how far', ''), 'hello');
   });
   await test('typed yes and typed cancel', () => {
     for (const t of ['yes', 'Yes!', 'confirm', 'ok', 'go ahead']) assert.ok(F.confirmsTyped(t), t);

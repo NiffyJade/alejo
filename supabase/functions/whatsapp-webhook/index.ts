@@ -247,9 +247,10 @@ function textOf(m) {                                  // typed text, or the labe
   if (m.type === "interactive") { const i = m.interactive || {}; return clip((i.button_reply && i.button_reply.title) || (i.list_reply && i.list_reply.title), 500); }
   return "";
 }
-function buttonOf(m) {                                // the id of the button / list row the guest tapped (ours: wa_confirm, wa_change), else ""
+function buttonOf(m) {                                // the id of the button / list row the guest tapped (ours: wa_confirm, wa_change, wa_rate_5:<booking id>), else ""
+  if (m.type === "button") return clip(m.button && m.button.payload, 80);            // a quick-reply button of one of our templates
   const i = (m.type === "interactive" && m.interactive) || {};
-  return clip((i.button_reply && i.button_reply.id) || (i.list_reply && i.list_reply.id), 40);
+  return clip((i.button_reply && i.button_reply.id) || (i.list_reply && i.list_reply.id), 80);
 }
 function incoming(payload) {                          // every guest message in one webhook call: [{ numberId, from, name, id, type, text, button }]
   const out = [];
@@ -272,13 +273,13 @@ const phoneOf = (waId) => "+" + String(waId).replace(/\D/g, "");
 // What goes back over WhatsApp. The website chat's wording points at a button; here the booking page is a link (or, where the guest can
 // book and pay right here, an invitation to), and a guest who is asked to "leave a name and number" is told staff will reply here
 // instead (we already have their number).
-function forWhatsApp(said, bookingUrl, inChat) {
+function forWhatsApp(said, bookingUrl, inChat, lang) {
   let t = String(said.reply || "").split(BOOK_HINT).join("");
-  if (said.ask_contact) t = t.replace(/Leave your name and (?:phone )?number[^.]*\./i, said.kind === "emergency" ? "I have alerted the front desk and they will call you on this number." : "I have passed this to the front desk and they will reply to you here.");
+  if (said.ask_contact) t = t.replace(/Leave your name and (?:phone )?number[^.]*\./i, said.kind === "emergency" ? T(lang, "emergencyTold") : T(lang, "staffTold"));
   t = t.trim();
   if (said.book && said.kind !== "emergency") {
-    if (inChat) t += "\n\nTo book right here, tell me the room and your dates (for example: Book the studio from 24 to 26 Dec) and I will send a secure payment link.";
-    else if (bookingUrl) t += "\n\nTo book, use our booking page: " + bookingUrl + "\nYou can choose more than one room in one booking.";
+    if (inChat) t += T(lang, "bookHere");
+    else if (bookingUrl) t += T(lang, "bookPage", bookingUrl);
   }
   return t.slice(0, 3800);
 }
@@ -326,8 +327,8 @@ function quote(prices, type, qty, ci, co) {           // the price for the stay,
   const rate = Number(prices[type]), nights = nightsBetween(ci, co);
   return rate > 0 && nights > 0 ? { rate, nights, total: Math.round(rate * qty * nights * 100) / 100 } : null;
 }
-function summaryText({ label: roomName, qty, ci, co, nights, total, name }) {
-  return `${qty > 1 ? qty + " × " : ""}${roomName}\n${dayLabel(ci)} to ${dayLabel(co)} (${nights} night${nights === 1 ? "" : "s"})\nTotal: ${money(total)}\nName on the booking: ${name}\n\nPay securely with Flutterwave (card, bank transfer or USSD) to confirm. To change the name, say "my name is ...".`;
+function summaryText({ label: roomName, qty, ci, co, nights, total, name, lang }) {
+  return T(lang, "summary", `${qty > 1 ? qty + " × " : ""}${roomName}`, `${dayLabel(ci)} to ${dayLabel(co)} (${nights} night${nights === 1 ? "" : "s"})`, money(total), name);
 }
 const buttonsMessage = (to, body, buttons) => ({ to, type: "interactive", interactive: { type: "button", body: { text: String(body).slice(0, 1000) },
   action: { buttons: buttons.slice(0, 3).map(([id, title]) => ({ type: "reply", reply: { id, title: String(title).slice(0, 20) } })) } } });
@@ -347,7 +348,7 @@ function menuIntent(text, button) {                   // "mybooking" | "checkin"
       || /^(my )?(booking|reservation) (id|reference|ref|number)( please)?$/.test(t)) return "mybooking";
   if (/^(check ?in( now| please)?|check me in( please)?|i want to check in|i have arrived|i('ve| have) arrived|i am here|i'm here)$/.test(t)) return "checkin";
   if (/^(check ?out( now| please)?|check me out( please)?|i want to check out|i am leaving|i'm leaving)$/.test(t)) return "checkout";
-  if (/^(menu|help|start|options|show menu|hello menu|hi|hello|hey|hiya|hi there|hello there|good (morning|afternoon|evening))( please)?$/.test(t)) return "hello";
+  if (/^(menu|help|start|options|show menu|hello menu|hi|hello|hey|hiya|hi there|hello there|how far|good (morning|afternoon|evening))( please)?$/.test(t)) return "hello";
   return null;
 }
 const firstName = (name) => String(name || "").trim().split(/\s+/)[0] || "";
@@ -357,34 +358,153 @@ function roomsLine(rooms, labels) {                   // "2 × Studio Apartment 
   return [...byType].map(([type, e]) => `${e.n > 1 ? e.n + " × " : ""}${label(labels, type)}${e.numbers.length ? (e.numbers.length > 1 ? " (rooms " : " (room ") + e.numbers.join(", ") + ")" : ""}`).join(", ");
 }
 const stayDates = (s) => `${dayLabel(s.check_in)} to ${dayLabel(s.check_out)} (${nightsBetween(s.check_in, s.check_out)} night${nightsBetween(s.check_in, s.check_out) === 1 ? "" : "s"})`;
-function myBookingText(stays, labels) {
-  if (!stays || !stays.length) return "I cannot see an upcoming booking for this WhatsApp number. To book a room, tell me your dates. If you booked with a different number, send your name and your dates and the front desk will find it.";
+function myBookingText(stays, labels, lang) {
+  if (!stays || !stays.length) return T(lang, "noBooking");
   const blocks = stays.map((s) => [`Reference: ${(s.rooms || []).map((r) => r.ref).join(", ")}`, roomsLine(s.rooms, labels), stayDates(s), `Status: ${s.status === "checked_in" ? "Checked in" : "Booked"}`].join("\n"));
-  return `📋 Your booking${stays.length > 1 ? "s" : ""}:\n\n${blocks.join("\n\n")}${stays.some((s) => s.status === "booked") ? "\n\nWhen you arrive, tap Check in to get your private stay code." : ""}`;
+  return `📋 Your booking${stays.length > 1 ? "s" : ""}:\n\n${blocks.join("\n\n")}${stays.some((s) => s.status === "booked") ? T(lang, "tapCheckIn") : ""}`;
 }
-function checkInText(res, labels, wifi) {             // res = what wa_stays answered to 'checkin'
+function checkInText(res, labels, wifi, lang) {       // res = what wa_stays answered to 'checkin'
   const s = res && res.picked;
-  if (!s || res.reason === "none") return "I could not find a booking for this WhatsApp number yet. Tell me the dates you would like and I will check rooms for you. If you booked with a different number, send your name and your dates and the front desk will find it.";
-  if (res.reason === "too_early") return `Check-in opens on ${dayLabel(s.check_in)}. Tap Check in again then and I will send your stay code. If you need to arrive earlier, please message the front desk.`;
+  if (!s || res.reason === "none") return T(lang, "noBookingYet");
+  if (res.reason === "too_early") return T(lang, "tooEarly", dayLabel(s.check_in));
   const rooms = (s.rooms || []).filter((r) => r.room_number);
   const codes = s.codes || [];
-  const lines = [res.reason === "already_in" ? "You are already checked in." : "✅ You're checked in!"];
-  if (codes.length > 1) lines.push(...codes.map((c) => `${c.room_number ? "Room " + c.room_number : label(labels, c.room_type)}: ${c.code}`), "These are your private stay codes, one for each room.");
+  const lines = [T(lang, res.reason === "already_in" ? "alreadyIn" : "checkedIn")];
+  if (codes.length > 1) lines.push(...codes.map((c) => `${c.room_number ? "Room " + c.room_number : label(labels, c.room_type)}: ${c.code}`), T(lang, "manyCodes"));
   else {
-    lines.push(rooms.length ? `Room: ${rooms.map((r) => r.room_number).join(", ")}` : "Your room number will be confirmed by the front desk.");
+    lines.push(rooms.length ? `Room: ${rooms.map((r) => r.room_number).join(", ")}` : T(lang, "roomLater"));
     if (codes[0]) lines.push(`Your private stay code: ${codes[0].code}`);
   }
   if (wifi && wifi.name && wifi.password) lines.push(`Wi-Fi: ${wifi.name} / ${wifi.password}`);
-  lines.push("Keep your code private. Show it at the front desk to confirm it is you, for example to collect a key or charge something to your room. Message me any time if you need anything.");
+  lines.push(T(lang, "keepCode"));
   return lines.join("\n");
 }
-function checkOutText(res) {
+function checkOutText(res, lang) {
   const s = res && res.picked;
-  if (!s || res.reason === "none") return "I cannot find a stay in progress to check you out of. If you have already checked out, thank you for staying with us!";
-  if (res.reason === "not_checked_in") return "I cannot check you out because you have not checked in yet. Tap Check in when you arrive, or see the front desk.";
-  if (res.reason === "early") return `Your booking runs until ${dayLabel(s.check_out)}. I have asked the front desk to arrange your early check-out, and they will confirm with you here.`;
-  return `Thank you for staying with us, ${firstName(s.guest_name) || "dear guest"}! You're checked out. Please settle any outstanding charges at the front desk and drop off your key. Safe travels!`;
+  if (!s || res.reason === "none") return T(lang, "noStay");
+  if (res.reason === "not_checked_in") return T(lang, "notIn");
+  if (res.reason === "early") return T(lang, "earlyOut", dayLabel(s.check_out));
+  return T(lang, "thanksOut", firstName(s.guest_name) || (lang === "pcm" ? "my friend" : "dear guest"));
 }
+function ratingText(r, lang) {                        // what the guest is told after tapping a rating under the thank-you; r = what wa_rate answered
+  if (!r || r.ok !== true) return T(lang, { not_yours: "rateNotYours", not_found: "rateNotFound", not_finished: "rateNotDone", expired: "rateExpired" }[r && r.reason] || "rateFailed");
+  const n = Number(r.rating), who = firstName(r.guest_name);
+  if (r.previous !== null && r.previous !== undefined && Number(r.previous) === n) return T(lang, "rateSame", who, n);
+  return T(lang, n >= 4 ? "rateHigh" : n === 3 ? "rateMid" : "rateLow", who);
+}
+
+// ---- language: English, or Nigerian Pidgin when the guest writes it (what they wrote last decides; "english" or "pidgin" in a message switches).
+// Only wording differs: every fact (dates, prices, names, references) is filled in by code. Pidgin wording follows the Telegram bot's (lang.js).
+const PIDGIN_WORDS = /\b(abeg|wetin|wahala|oga|dey|wey|una|sabi|comot|how far|i wan|make i|no be|na so|e don|biko)\b/i;
+function langOf(current, earlier) {                   // current: this message; earlier: the guest's earlier typed messages, newest first
+  for (const t of [current, ...(earlier || []).slice(0, 4)]) {
+    const x = String(t || "");
+    if (/\benglish\b/i.test(x)) return "en";
+    if (/\bpidgin\b/i.test(x) || PIDGIN_WORDS.test(x)) return "pcm";
+  }
+  return "en";
+}
+const first = (n) => (n ? ", " + n : "");
+const W = {
+  en: {
+    greet: (hotel, bookable) => `Hello! I am the assistant for ${hotel}. Ask me anything about the hotel, tell me your dates and I will check rooms${bookable ? " and book one for you" : ""}, or tap a button below.`,
+    typedOnly: "I can read typed messages only for now. Please type your question.",
+    langSet: "Okay, I will reply in English.",
+    tooMany: "That is a lot of messages. Please try again a little later.",
+    change: "No problem. Which dates and which room would you like?",
+    restart: "Let us start again. Which dates and which room would you like?",
+    cancelled: "Okay, I have cancelled that. Is there anything else I can help with?",
+    noPrice: "Sorry, I cannot work out that price. The front desk will help you.",
+    noPay: "Sorry, I cannot take that payment here. The front desk will help you.",
+    taken: "Sorry, that room has just been taken for those dates. Would you like another room, or other dates?",
+    linkFail: (url) => "Sorry, I could not make the payment link just now. I have told the front desk and they will reply to you here." + (url ? "\nYou can also book on " + url : ""),
+    tapToPay: (total, link) => `Tap to pay ${total} securely with Flutterwave:\n${link}\n\nYour room is held for 30 minutes. I will confirm your booking here as soon as the payment is received.`,
+    askName: "What name should the booking be under?",
+    freeAskName: (what, ci, co) => `${what} is free for ${ci} to ${co}. What name should the booking be under?`,
+    whichOne: (list) => "Which one would you like?\n" + list,
+    perNight: (price) => `${price} a night`,
+    askDates: (withRoom) => "Which dates would you like? For example: 24 to 26 Dec." + (withRoom ? "" : " And which room?"),
+    whichRoom: "\n\nWhich room would you like? Just type its name.",
+    anotherRoom: "\n\nWould you like another room, or other dates?",
+    staffTold: "I have passed this to the front desk and they will reply to you here.",
+    emergencyTold: "I have alerted the front desk and they will call you on this number.",
+    bookHere: "\n\nTo book right here, tell me the room and your dates (for example: Book the studio from 24 to 26 Dec) and I will send a secure payment link.",
+    bookPage: (url) => "\n\nTo book, use our booking page: " + url + "\nYou can choose more than one room in one booking.",
+    summary: (what, when, total, name) => `${what}\n${when}\nTotal: ${total}\nName on the booking: ${name}\n\nPay securely with Flutterwave (card, bank transfer or USSD) to confirm. To change the name, say "my name is ...".`,
+    noBooking: "I cannot see an upcoming booking for this WhatsApp number. To book a room, tell me your dates. If you booked with a different number, send your name and your dates and the front desk will find it.",
+    tapCheckIn: "\n\nWhen you arrive, tap Check in to get your private stay code.",
+    noBookingYet: "I could not find a booking for this WhatsApp number yet. Tell me the dates you would like and I will check rooms for you. If you booked with a different number, send your name and your dates and the front desk will find it.",
+    tooEarly: (day) => `Check-in opens on ${day}. Tap Check in again then and I will send your stay code. If you need to arrive earlier, please message the front desk.`,
+    alreadyIn: "You are already checked in.", checkedIn: "✅ You're checked in!",
+    manyCodes: "These are your private stay codes, one for each room.",
+    roomLater: "Your room number will be confirmed by the front desk.",
+    keepCode: "Keep your code private. Show it at the front desk to confirm it is you, for example to collect a key or charge something to your room. Message me any time if you need anything.",
+    noStay: "I cannot find a stay in progress to check you out of. If you have already checked out, thank you for staying with us!",
+    notIn: "I cannot check you out because you have not checked in yet. Tap Check in when you arrive, or see the front desk.",
+    earlyOut: (day) => `Your booking runs until ${day}. I have asked the front desk to arrange your early check-out, and they will confirm with you here.`,
+    thanksOut: (name) => `Thank you for staying with us, ${name}! You're checked out. Please settle any outstanding charges at the front desk and drop off your key. Safe travels!`,
+    stopped: "Okay. You will not get reminders or other automatic messages from us again. You can still message me here any time.",
+    rateNotYours: "Sorry, I could not match that stay to this number.", rateNotFound: "Sorry, I could not find that stay.",
+    rateNotDone: "You can rate your stay once you have checked out.", rateExpired: "Sorry, ratings for that stay have closed. You are always welcome to message me here with your feedback.",
+    rateFailed: "Sorry, I could not save that rating. Please try again, or message me here.",
+    rateSame: (who, n) => `Thanks${first(who)}! Your rating of ${n} out of 5 is saved.`,
+    rateHigh: (who) => `Thank you${first(who)}! 🙏 I'm glad you enjoyed your stay. We hope to welcome you again soon.`,
+    rateMid: (who) => `Thank you for telling us${first(who)}. I'm sorry we didn't get everything right. I have let our manager know. If you tell me what could have been better, I will pass it on.`,
+    rateLow: (who) => `I'm really sorry${first(who)}, your stay wasn't what it should have been. I have told our manager now and someone will reach out to you here. If you'd like, tell me what went wrong and I will pass it on.`,
+  },
+  pcm: {
+    greet: (hotel, bookable) => `Hello! Na the assistant for ${hotel} be this. Ask me anything about the hotel, tell me your dates make I check rooms${bookable ? " and book one for you" : ""}, or tap one button below.`,
+    typedOnly: "I fit read typed message only for now. Abeg type your question.",
+    langSet: "No wahala, I go reply you for Pidgin.",
+    tooMany: "You don send plenty messages. Abeg try again small later.",
+    change: "No wahala. Which dates and which room you want?",
+    restart: "Make we start again. Which dates and which room you want?",
+    cancelled: "No wahala, I don cancel am. Anything else wey I fit help you with?",
+    noPrice: "Sorry, I no fit work out that price. The front desk go help you.",
+    noPay: "Sorry, I no fit take that payment here. The front desk go help you.",
+    taken: "Sorry, that room don dey taken for those dates. You want another room, or another date?",
+    linkFail: (url) => "Sorry, I no fit make the payment link now. I don tell the front desk, dem go reply you here." + (url ? "\nYou fit also book for " + url : ""),
+    tapToPay: (total, link) => `Tap to pay ${total} safe with Flutterwave:\n${link}\n\nWe go hold your room for 30 minutes. I go confirm your booking here as soon as the payment enter.`,
+    askName: "Which name make I put for the booking?",
+    freeAskName: (what, ci, co) => `${what} dey free for ${ci} to ${co}. Which name make I put for the booking?`,
+    whichOne: (list) => "Which one you want?\n" + list,
+    perNight: (price) => `${price} per night`,
+    askDates: (withRoom) => "Which dates you want? Example: 24 to 26 Dec." + (withRoom ? "" : " And which room?"),
+    whichRoom: "\n\nWhich room you want? Just type the name.",
+    anotherRoom: "\n\nYou want another room, or another date?",
+    staffTold: "I don tell the front desk, dem go reply you here.",
+    emergencyTold: "I don alert the front desk, dem go call you for this number.",
+    bookHere: "\n\nTo book right here, tell me the room and your dates (example: Book the studio from 24 to 26 Dec) and I go send you secure payment link.",
+    bookPage: (url) => "\n\nTo book, use our booking page: " + url + "\nYou fit choose more than one room for one booking.",
+    summary: (what, when, total, name) => `${what}\n${when}\nTotal: ${total}\nName for the booking: ${name}\n\nPay safe with Flutterwave (card, bank transfer or USSD) to confirm. To change the name, talk say "my name is ...".`,
+    noBooking: "I no see any booking for this WhatsApp number. To book room, tell me your dates. If you book with another number, send your name and your dates, the front desk go find am.",
+    tapCheckIn: "\n\nWhen you reach, tap Check in make I send your private stay code.",
+    noBookingYet: "I no see booking for this WhatsApp number yet. Tell me the dates you want make I check rooms for you. If you book with another number, send your name and your dates, the front desk go find am.",
+    tooEarly: (day) => `Check-in go open on ${day}. Tap Check in again that day make I send your stay code. If you need to arrive earlier, abeg message the front desk.`,
+    alreadyIn: "You don already check in.", checkedIn: "✅ You don check in!",
+    manyCodes: "Na your private stay codes be these, one for each room.",
+    roomLater: "The front desk go confirm your room number.",
+    keepCode: "Keep your code private. Show am for the front desk to confirm say na you, for example to collect key or charge something to your room. Message me anytime if you need anything.",
+    noStay: "I no see any stay wey dey go on to check you out from. If you don check out already, thank you for staying with us!",
+    notIn: "I no fit check you out because you never check in. Tap Check in when you reach, or see the front desk.",
+    earlyOut: (day) => `Your booking dey run reach ${day}. I don ask the front desk to arrange your early check-out, dem go confirm with you here.`,
+    thanksOut: (name) => `Thank you for staying with us, ${name}! You don check out. Abeg settle any money wey remain for the front desk and drop your key. Safe journey!`,
+    stopped: "No wahala. We no go send you reminder or other automatic messages again. You fit still message me here anytime.",
+    rateNotYours: "Sorry, I no fit match that stay to this number.", rateNotFound: "Sorry, I no see that stay.",
+    rateNotDone: "You fit rate your stay once you don check out.", rateExpired: "Sorry, rating for that stay don close. You fit always message me here with your feedback.",
+    rateFailed: "Sorry, I no fit save that rating. Abeg try again, or message me here.",
+    rateSame: (who, n) => `Thanks${first(who)}! Your rating of ${n} out of 5 don save.`,
+    rateHigh: (who) => `Thank you${first(who)}! 🙏 I dey glad say you enjoy your stay. We hope to host you again soon.`,
+    rateMid: (who) => `Thank you for telling us${first(who)}. Sorry say we no get everything right. I don tell our manager. If you tell me wetin for better, I go pass am on.`,
+    rateLow: (who) => `I dey really sorry${first(who)}, your stay no be as e suppose be. I don tell our manager, somebody go reach you here. If you like, tell me wetin go wrong make I pass am on.`,
+  },
+};
+// the room-price lines the website chat's brain writes in English ("Studio room is ₦30,750 a night"), in Pidgin
+function pidginPrice(text) {
+  return String(text || "").replace(/ is (₦[\d,]+) a night/g, " na $1 per night").replace(/: (₦[\d,]+) a night/g, ": $1 per night")
+    .replace("Here are our rooms:", "Na our rooms be these:").replace("Tell me your dates and I will check which rooms are free.", "Tell me your dates make I check which rooms dey free.");
+}
+const T = (lang, key, ...a) => { const v = (W[lang] || W.en)[key]; return typeof v === "function" ? v(...a) : v; };
 // ---- wa:end
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -448,11 +568,11 @@ async function handle(m: { numberId: string; from: string; name: string; id: str
     if (error) console.error("whatsapp_messages out", error.message);
   };
   const say = async (text: string, outcomeIs: string | null) => { await sendText(m.numberId, m.from, text); await log(text, outcomeIs); };
-  if (!m.text) { await say("I can read typed messages only for now. Please type your question.", null); return; }
+  if (!m.text) { await say(T("en", "typedOnly"), null); return; }
 
   const { data: allowed, error: allowErr } = await db.rpc("web_allow", { p_hotel: hotel.id, p_kind: "whatsapp", p_who: m.from, p_per_who: 40, p_per_hotel: 600, p_minutes: 60 });
   if (allowErr) throw new Error("web_allow: " + allowErr.message);
-  if (allowed !== true) { await say("That is a lot of messages. Please try again a little later.", null); return; }
+  if (allowed !== true) { await say(T(langOf(m.text, []), "tooMany"), null); return; }
 
   const { data: channel } = await db.from("web_channels").select("room_map,booking_url").eq("hotel_id", hotel.id).maybeSingle();
   const { data: settingRows } = await db.from("hotel_settings").select("key,value").eq("hotel_id", hotel.id).limit(500);
@@ -463,7 +583,7 @@ async function handle(m: { numberId: string; from: string; name: string; id: str
     db.from("knowledge_entries").select("question,answer").eq("hotel_id", hotel.id).limit(1000),
     db.from("room_types").select("name,nightly_rate").eq("hotel_id", hotel.id).eq("active", true).order("nightly_rate"),
     db.from("hotel_photos").select("subject").eq("hotel_id", hotel.id).order("subject").limit(1000),
-    db.from("whatsapp_messages").select("direction,body,at,wa_message_id").eq("hotel_id", hotel.id).eq("wa_id", m.from).order("at", { ascending: false }).limit(9),
+    db.from("whatsapp_messages").select("direction,body,at,wa_message_id").eq("hotel_id", hotel.id).eq("wa_id", m.from).order("at", { ascending: false }).limit(20),
     db.from("hotel_secrets").select("flutterwave_secret_key").eq("hotel_id", hotel.id).maybeSingle(),
     db.from("whatsapp_drafts").select("*").eq("hotel_id", hotel.id).eq("wa_id", m.from).maybeSingle(),
   ]);
@@ -471,6 +591,7 @@ async function handle(m: { numberId: string; from: string; name: string; id: str
   const prices = roomPrices(rt.data, channel?.room_map), labels = roomLabels(channel?.room_map);
   const pictures = pictureNames((ph.data || []).map((r) => r.subject), labels);
   const history = historyFrom((past.data || []).filter((r) => r.wa_message_id !== m.id).reverse(), Date.now());
+  const lang = langOf(m.text, (past.data || []).filter((r) => r.direction === "in" && r.wa_message_id !== m.id).map((r) => r.body));    // newest first
 
   // ---- booking and paying here: only for a hotel with a website booking channel (its room list) AND its Flutterwave key
   const roomMap = channel?.room_map || {}, flwKey = sec.data?.flutterwave_secret_key || "";
@@ -484,43 +605,67 @@ async function handle(m: { numberId: string; from: string; name: string; id: str
 
   const askButtons = async (d: any) => {                          // the summary with its two buttons
     const type = typeOfId(d.room_id), q = quote(prices, type, d.qty, d.check_in, d.check_out);
-    if (!q) { await say("Sorry, I cannot work out that price. The front desk will help you.", "staff"); return; }
-    const body = summaryText({ label: label(labels, type), qty: d.qty, ci: d.check_in, co: d.check_out, nights: q.nights, total: q.total, name: nameOf(d) });
+    if (!q) { await say(T(lang, "noPrice"), "staff"); return; }
+    const body = summaryText({ label: label(labels, type), qty: d.qty, ci: d.check_in, co: d.check_out, nights: q.nights, total: q.total, name: nameOf(d), lang });
     await graph(m.numberId, buttonsMessage(m.from, body, [["wa_confirm", "Confirm and pay"], ["wa_change", "Change"]]));
     await log(body, "answered");
   };
   const confirmAndPay = async (d: any) => {
-    if (!complete(d)) { await say("Let us start again. Which dates and which room would you like?", null); return; }
+    if (!complete(d)) { await say(T(lang, "restart"), null); return; }
     const type = typeOfId(d.room_id), q = quote(prices, type, d.qty, d.check_in, d.check_out);
-    if (!q || q.total > 5_000_000) { await say("Sorry, I cannot take that payment here. The front desk will help you.", "staff"); return; }
+    if (!q || q.total > 5_000_000) { await say(T(lang, "noPay"), "staff"); return; }
     const { data: chk, error: chkErr } = await db.rpc("web_check", { p_hotel: hotel.id, p_token: "wa-" + m.from, p_who: m.from, p_check_in: d.check_in, p_check_out: d.check_out,
       p_rooms: [{ id: d.room_id, qty: String(d.qty) }], p_hold: true, p_phone: m.from, p_minutes: 30 });
     if (chkErr) throw new Error("web_check: " + chkErr.message);
-    if (Array.isArray(chk?.full) && chk.full.length) { await keepDraft({ ...d, room_id: null }); await say("Sorry, that room has just been taken for those dates. Would you like another room, or other dates?", null); return; }
+    if (Array.isArray(chk?.full) && chk.full.length) { await keepDraft({ ...d, room_id: null }); await say(T(lang, "taken"), null); return; }
     const ref = orderRef(hotel.slug), name = nameOf(d), origin = (() => { try { return new URL(channel?.booking_url || "").origin; } catch { return "https://alejo-nine.vercel.app"; } })();
     const link = await paymentLink(flwKey, paymentRequest({ ref, amount: q.total, name, waId: m.from, email: `guest+${m.from}@alejo-nine.vercel.app`, redirect: origin,
       title: hotelName, description: `${d.qty > 1 ? d.qty + " × " : ""}${label(labels, type)}, ${dayLabel(d.check_in)} to ${dayLabel(d.check_out)}` }));
     if (!link) {
       await db.from("escalations").insert({ hotel_id: hotel.id, question: "WhatsApp: I tried to book " + label(labels, type) + " " + d.check_in + " to " + d.check_out + " and the payment link could not be made", kind: "request", category: "booking", caller_name: m.name || "WhatsApp guest", caller_phone: phoneOf(m.from) });
       await tellStaff(hotel, `⚠️ WhatsApp booking: ${m.name || "a guest"} (${phoneOf(m.from)}) wanted ${label(labels, type)}, ${d.check_in} to ${d.check_out}, but the Flutterwave payment link could not be made. Please follow up.`);
-      await say("Sorry, I could not make the payment link just now. I have told the front desk and they will reply to you here." + (channel?.booking_url ? "\nYou can also book on " + channel.booking_url : ""), "staff");
+      await say(T(lang, "linkFail", channel?.booking_url), "staff");
       return;
     }
     const { error: orderErr } = await db.from("whatsapp_orders").insert({ ref, hotel_id: hotel.id, wa_id: m.from, number_id: m.numberId, name, email: `guest+${m.from}@alejo-nine.vercel.app`,
-      check_in: d.check_in, check_out: d.check_out, rooms: [{ id: d.room_id, qty: d.qty }], amount: q.total, link, expires_at: new Date(Date.now() + 30 * 60000).toISOString() });
+      check_in: d.check_in, check_out: d.check_out, rooms: [{ id: d.room_id, qty: d.qty }], amount: q.total, link, lang, expires_at: new Date(Date.now() + 30 * 60000).toISOString() });
     if (orderErr) throw new Error("whatsapp_orders: " + orderErr.message);    // the guest has not been sent the link, so nothing is paid for without a record
     await dropDraft();
-    await say(`Tap to pay ${money(q.total)} securely with Flutterwave:\n${link}\n\nYour room is held for 30 minutes. I will confirm your booking here as soon as the payment is received.`, "answered");
+    await say(T(lang, "tapToPay", money(q.total), link), "answered");
   };
 
-  if (bookable && m.button === "wa_change") { await dropDraft(); await say("No problem. Which dates and which room would you like?", null); return; }
+  if (bookable && m.button === "wa_change") { await dropDraft(); await say(T(lang, "change"), null); return; }
   if (bookable && (m.button === "wa_confirm" || (complete(draft) && draft.name && confirmsTyped(m.text)))) { await confirmAndPay(draft); return; }
-  if (bookable && draft && cancelsTyped(m.text)) { await dropDraft(); await say("Okay, I have cancelled that. Is there anything else I can help with?", null); return; }
+  if (bookable && draft && cancelsTyped(m.text)) { await dropDraft(); await say(T(lang, "cancelled"), null); return; }
+
+  // "english" / "pidgin" on its own: switch, say so (the chat's history keeps the choice)
+  const sw = /^\s*(?:in |speak |reply in |talk )?(english|pidgin)(?: please| abeg)?\W*$/i.exec(m.text);
+  if (sw) { await say(T(sw[1].toLowerCase() === "english" ? "en" : "pcm", "langSet"), "answered"); return; }
+
+  // STOP: no more automatic messages (reminders, thank-you) to this number
+  if (!draft && /^\s*(stop|unsubscribe|stop messages|stop reminders|opt out)\W*$/i.test(m.text)) {
+    const { error: stopErr } = await db.rpc("wa_opt_out", { p_hotel: hotel.id, p_wa_id: m.from });
+    if (stopErr) throw new Error("wa_opt_out: " + stopErr.message);
+    await say(T(lang, "stopped"), "answered");
+    return;
+  }
+
+  // a rating tapped under the thank-you (the template's buttons carry the booking: wa_rate_5:<booking id>)
+  const rate = /^wa_rate_([1-5]):([0-9a-f-]{36})$/i.exec(m.button || "");
+  if (rate) {
+    const { data: r, error: rateErr } = await db.rpc("wa_rate", { p_hotel: hotel.id, p_wa_id: m.from, p_booking: rate[2].toLowerCase(), p_rating: Number(rate[1]) });
+    if (rateErr) throw new Error("wa_rate: " + rateErr.message);
+    await say(ratingText(r, lang) + (r?.ok === true && settings.REVIEW_LINK ? `\n\nIf you would like to share your experience publicly, here is our review page: ${settings.REVIEW_LINK}` : ""), "answered");
+    if (r?.ok === true && r.new_item) {
+      await tellStaff(hotel, `⭐ Low stay rating: ${r.rating} out of 5\nGuest: ${r.guest_name || "unknown"} (${phoneOf(m.from)}, on WhatsApp)\nStay: ${r.room_type || "Room"}${r.room_number ? " room " + r.room_number : ""}, ${dayLabel(r.check_in)} to ${dayLabel(r.check_out)}\n\nThis is now an open complaint in your Alejo Inbox.`);
+    }
+    return;
+  }
 
   // the guest's own stay: the three buttons, or the same words typed. Found by this WhatsApp number (WhatsApp has proved it), no AI involved.
   const intent = menuIntent(m.text, m.button);
   if (intent === "hello") {
-    const body = `Hello! I am the assistant for ${hotelName}. Ask me anything about the hotel, tell me your dates and I will check rooms${bookable ? " and book one for you" : ""}, or tap a button below.`;
+    const body = T(lang, "greet", hotelName, bookable);
     await graph(m.numberId, buttonsMessage(m.from, body, MENU_BUTTONS));
     await log(body, "answered");
     return;
@@ -528,8 +673,8 @@ async function handle(m: { numberId: string; from: string; name: string; id: str
   if (intent) {
     const { data: res, error: stayErr } = await db.rpc("wa_stays", { p_hotel: hotel.id, p_wa_id: m.from, p_action: intent === "mybooking" ? "list" : intent });
     if (stayErr) throw new Error("wa_stays: " + stayErr.message);
-    const text = intent === "mybooking" ? myBookingText(res?.stays, labels)
-      : intent === "checkin" ? checkInText(res, labels, { name: settings.WIFI_NAME, password: settings.WIFI_PASSWORD }) : checkOutText(res);
+    const text = intent === "mybooking" ? myBookingText(res?.stays, labels, lang)
+      : intent === "checkin" ? checkInText(res, labels, { name: settings.WIFI_NAME, password: settings.WIFI_PASSWORD }, lang) : checkOutText(res, lang);
     if (intent === "checkout" && res?.reason === "early") {        // leaving early changes the bill: the front desk does it
       const s = res.picked, who = clip(s.guest_name, 60) || m.name || "A guest";
       const { data: already } = await db.from("escalations").select("id").eq("hotel_id", hotel.id).eq("status", "open").eq("caller_phone", phoneOf(m.from)).like("question", "WhatsApp: early check-out%").limit(1);
@@ -547,15 +692,18 @@ async function handle(m: { numberId: string; from: string; name: string; id: str
   if (bookable && draft && complete(draft) && !draft.name && !m.button) {
     const nm = nameIn(m.text) || (namedRooms(m.text, prices, labels).length ? null : plainName(m.text));
     if (nm) { const d = { check_in: draft.check_in, check_out: draft.check_out, room_id: draft.room_id, qty: draft.qty, name: nm }; await keepDraft(d); await askButtons(d); return; }
-    if (confirmsTyped(m.text)) { await say("What name should the booking be under?", null); return; }
+    if (confirmsTyped(m.text)) { await say(T(lang, "askName"), null); return; }
   }
 
   let model = null;
+  const askMessages = buildMessages({ hotelName, knowledge: knowledgeText(kn.data, settings), prices, labels, pictures, today, history, message: m.text });
+  if (lang === "pcm" && askMessages[0] && askMessages[0].role === "system")        // the guest writes Pidgin: the answer is worded in Pidgin, every fact stays exact
+    askMessages[0].content += '\n- The visitor writes Nigerian Pidgin English. Write the "answer" field in simple Nigerian Pidgin too (for example "Na 41,750 naira per night"), but keep every name, price, date, time and room name exactly as given above.';
   try {
     const r = await fetch("https://api.cohere.com/v2/chat", {
       method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + COHERE_KEY },
       body: JSON.stringify({ model: MODEL, temperature: 0, response_format: { type: "json_object" },
-        messages: buildMessages({ hotelName, knowledge: knowledgeText(kn.data, settings), prices, labels, pictures, today, history, message: m.text }) }),
+        messages: askMessages }),
       signal: AbortSignal.timeout(20000),
     });
     const out = await r.json().catch(() => ({}));
@@ -577,21 +725,21 @@ async function handle(m: { numberId: string; from: string; name: string; id: str
       if (types.length === 1) d.room_id = roomIdFor(types[0], roomMap);
       await keepDraft(d);
       if (types.length > 1) {
-        await say("Which one would you like?\n" + types.map((t) => `• ${label(labels, t)}${prices[t] == null ? "" : ": " + money(prices[t]) + " a night"}`).join("\n"), null);
+        await say(T(lang, "whichOne", types.map((t) => `• ${label(labels, t)}${prices[t] == null ? "" : ": " + T(lang, "perNight", money(prices[t]))}`).join("\n")), null);
         return;
       }
-      if (!d.check_in) { await say("Which dates would you like? For example: 24 to 26 Dec." + (d.room_id ? "" : " And which room?"), null); return; }
+      if (!d.check_in) { await say(T(lang, "askDates", !!d.room_id), null); return; }
       const { data: rows, error: avErr } = await db.rpc("web_availability", { p_hotel: hotel.id, p_check_in: d.check_in, p_check_out: d.check_out, p_token: "" });
       if (avErr) throw new Error("web_availability: " + avErr.message);
-      if (!d.room_id) { await say(availabilityText(rows, prices, d.check_in, d.check_out, labels, null) + "\n\nWhich room would you like? Just type its name.", "answered"); return; }
+      if (!d.room_id) { await say(availabilityText(rows, prices, d.check_in, d.check_out, labels, null) + T(lang, "whichRoom"), "answered"); return; }
       const type = typeOfId(d.room_id), free = (rows || []).find((r: any) => r.room_type === type);
       if (!free || free.available_rooms < d.qty) {
         await keepDraft({ ...d, room_id: null });
-        await say(availabilityText(rows, prices, d.check_in, d.check_out, labels, [type]) + "\n\nWould you like another room, or other dates?", "answered");
+        await say(availabilityText(rows, prices, d.check_in, d.check_out, labels, [type]) + T(lang, "anotherRoom"), "answered");
         return;
       }
       if (!d.name) {                                              // never the WhatsApp profile name: it is often a nickname or a business tag
-        await say(`${d.qty > 1 ? d.qty + " × " : ""}${label(labels, type)} is free for ${dayLabel(d.check_in)} to ${dayLabel(d.check_out)}. What name should the booking be under?`, "answered");
+        await say(T(lang, "freeAskName", `${d.qty > 1 ? d.qty + " × " : ""}${label(labels, type)}`, dayLabel(d.check_in), dayLabel(d.check_out)), "answered");
         return;
       }
       await askButtons(d);
@@ -615,7 +763,7 @@ async function handle(m: { numberId: string; from: string; name: string; id: str
   let priced = false;
   if (said.ask_contact && !availability && said.kind !== "emergency" && !(model && model.notify_staff === true)) {
     const reply = priceReply(m.text, prices, labels);
-    if (reply) { Object.assign(said, { reply, ask_contact: false, kind: "question", book: true }); priced = true; }
+    if (reply) { Object.assign(said, { reply: lang === "pcm" ? pidginPrice(reply) : reply, ask_contact: false, kind: "question", book: true }); priced = true; }
   }
   if (said.kind !== "emergency" && asksToBook(m.text, [...Object.keys(prices), ...Object.keys(prices).map((n) => label(labels, n))])) said.book = true;
 
@@ -626,7 +774,7 @@ async function handle(m: { numberId: string; from: string; name: string; id: str
     if (error) throw new Error("escalation: " + error.message);
     await tellStaff(hotel, `${said.kind === "emergency" ? "🚨 EMERGENCY" : "💬"} WhatsApp (${said.kind})\n${who}, ${phoneOf(m.from)}\n${m.text}\nPlease reply to them on WhatsApp or call, then mark it done in your Alejo Inbox.`);
   }
-  await say(forWhatsApp(said, channel?.booking_url, bookable), outcome(model, { availability, photos, priced, staffNeeded: said.ask_contact }));
+  await say(forWhatsApp(said, channel?.booking_url, bookable, lang), outcome(model, { availability, photos, priced, staffNeeded: said.ask_contact }));
   for (const p of photos.slice(0, 6)) await graph(m.numberId, { to: m.from, type: "image", image: { link: p.url, caption: p.name } });
 }
 
