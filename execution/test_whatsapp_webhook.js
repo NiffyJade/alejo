@@ -6,7 +6,7 @@ const wa = read('whatsapp-webhook'), web = read('web-guest');
 const block = (src, a, b) => src.split(a)[1].split(b)[0];
 const brain = block(wa, '// ---- pure:start', '// ---- pure:end'), webBrain = block(web, '// ---- pure:start', '// ---- pure:end');
 const mine = block(wa, '// ---- wa:start', '// ---- wa:end');
-const F = new Function(brain.replace(/^[^\n]*\n/, '') + mine.replace(/^[^\n]*\n/, '') + '; return { signatureOk, hmacHex, sameText, incoming, textOf, forWhatsApp, historyFrom, phoneOf, decide, BOOK_HINT, availabilityText, qtyIn, wantsBook, nameIn, plainName, confirmsTyped, cancelsTyped, looksLikeQuestion, roomIdFor, quote, summaryText, buttonsMessage, orderRef, paymentRequest, buttonOf };')();
+const F = new Function(brain.replace(/^[^\n]*\n/, '') + mine.replace(/^[^\n]*\n/, '') + '; return { signatureOk, hmacHex, sameText, incoming, textOf, forWhatsApp, historyFrom, phoneOf, decide, BOOK_HINT, availabilityText, qtyIn, wantsBook, nameIn, plainName, confirmsTyped, cancelsTyped, looksLikeQuestion, roomIdFor, quote, summaryText, buttonsMessage, orderRef, paymentRequest, buttonOf, MENU_BUTTONS, menuIntent, roomsLine, myBookingText, checkInText, checkOutText };')();
 let n = 0;
 const test = async (name, fn) => { await fn(); n++; console.log('ok', name); };
 
@@ -126,6 +126,39 @@ const test = async (name, fn) => { await fn(); n++; console.log('ok', name); };
     assert.strictEqual(F.plainName("O'Neil Adewale"), "O'Neil Adewale"); assert.strictEqual(F.plainName('Mary-Jane Okoro.'), 'Mary-Jane Okoro');
     assert.strictEqual(F.plainName('Chidinma'), 'Chidinma'); assert.strictEqual(F.plainName('Ọlá Adéyẹmí'), 'Ọlá Adéyẹmí');
     for (const t of ['yes', 'No', 'ok', 'hello', 'thanks', 'cancel', 'change', 'studio', 'deluxe room', 'how much is it?', 'what is the price', '24 to 26 dec', 'tomorrow', 'ada@mail.com', 'http://x.com', '', 'a b c d e f', 'I want 2 rooms', 'can I pay later']) assert.strictEqual(F.plainName(t), null, t);
+  });
+  await test('the menu: buttons, and the exact words that mean the same', () => {
+    assert.deepStrictEqual(F.MENU_BUTTONS.map((b) => b[0]), ['wa_mybooking', 'wa_checkin', 'wa_checkout']);
+    assert.ok(F.MENU_BUTTONS.every((b) => b[1].length <= 20));
+    assert.strictEqual(F.menuIntent('anything', 'wa_checkin'), 'checkin');
+    for (const t of ['my booking', 'My Booking', 'what is my booking id?', "what's my booking reference", 'booking id', 'show my reservation', 'check my booking', 'my bookings']) assert.strictEqual(F.menuIntent(t), 'mybooking', t);
+    for (const t of ['check in', 'Check-in', 'check in please', 'check me in', 'I want to check in', 'I have arrived', "i'm here"]) assert.strictEqual(F.menuIntent(t), 'checkin', t);
+    for (const t of ['check out', 'Checkout', 'check me out', 'I want to check out', "I'm leaving"]) assert.strictEqual(F.menuIntent(t), 'checkout', t);
+    for (const t of ['hi', 'Hello!', 'hey', 'good morning', 'menu', 'help']) assert.strictEqual(F.menuIntent(t), 'hello', t);
+    for (const t of ['what time is check in?', 'can I check in early', 'how do I check out', 'is the booking id on my receipt?', 'hi, do you have a studio on 24 dec?', 'I want to book a room', 'stay', 'what is the booking page', 'yes', '']) assert.strictEqual(F.menuIntent(t), null, t);
+  });
+  await test('my booking, check in and check out say what happened, and the stay code only on check-in', () => {
+    const labels = { studio: 'Studio Apartment' };
+    const stay = { check_in: '2026-12-24', check_out: '2026-12-26', status: 'booked', guest_name: 'Ada Obi', rooms: [{ room_type: 'Studio', room_number: null, ref: '0F79E031', status: 'booked' }] };
+    assert.strictEqual(F.roomsLine([{ room_type: 'Studio', room_number: '12' }, { room_type: 'Studio', room_number: '14' }], labels), '2 × Studio Apartment (rooms 12, 14)');
+    assert.strictEqual(F.roomsLine(stay.rooms, labels), 'Studio Apartment');
+    const mine = F.myBookingText([stay], labels);
+    assert.ok(mine.includes('Reference: 0F79E031') && mine.includes('Studio Apartment') && mine.includes('Thu 24 Dec to Sat 26 Dec (2 nights)') && mine.includes('Status: Booked') && mine.includes('tap Check in'), mine);
+    assert.ok(!/\d{6}/.test(mine), 'no stay code in My booking');
+    assert.ok(F.myBookingText([], labels).startsWith('I cannot see an upcoming booking'));
+    const pick = { ...stay, status: 'booked', codes: [{ room_number: null, room_type: 'Studio', code: '482913' }] };
+    const inText = F.checkInText({ picked: pick, reason: null }, labels, { name: 'Dee', password: 'pw123' });
+    assert.ok(inText.includes("You're checked in") && inText.includes('Your private stay code: 482913') && inText.includes('Wi-Fi: Dee / pw123') && inText.includes('room number will be confirmed'), inText);
+    assert.ok(F.checkInText({ picked: { ...pick, rooms: [{ room_type: 'Studio', room_number: '12' }] }, reason: 'already_in' }, labels).includes('You are already checked in.'));
+    const two = F.checkInText({ picked: { ...pick, codes: [{ room_number: '12', code: '111111' }, { room_number: '14', code: '222222' }] }, reason: null }, labels);
+    assert.ok(two.includes('Room 12: 111111') && two.includes('Room 14: 222222'), two);
+    assert.ok(F.checkInText({ picked: pick, reason: 'too_early' }, labels).startsWith('Check-in opens on Thu 24 Dec'));
+    assert.ok(!/\d{6}/.test(F.checkInText({ picked: pick, reason: 'too_early' }, labels)), 'no code before the day');
+    assert.ok(F.checkInText({ picked: null, reason: 'none' }, labels).includes('could not find a booking'));
+    assert.ok(F.checkOutText({ picked: stay, reason: null }).startsWith('Thank you for staying with us, Ada!'));
+    assert.ok(F.checkOutText({ picked: stay, reason: 'early' }).includes('runs until Sat 26 Dec') && F.checkOutText({ picked: stay, reason: 'early' }).includes('front desk'));
+    assert.ok(F.checkOutText({ picked: stay, reason: 'not_checked_in' }).includes('not checked in'));
+    assert.ok(F.checkOutText({ picked: null, reason: 'none' }).includes('cannot find a stay in progress'));
   });
   await test('typed yes and typed cancel', () => {
     for (const t of ['yes', 'Yes!', 'confirm', 'ok', 'go ahead']) assert.ok(F.confirmsTyped(t), t);

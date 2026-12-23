@@ -337,6 +337,54 @@ function paymentRequest({ ref, amount, name, waId, email, redirect, title, descr
   return { tx_ref: ref, amount, currency: "NGN", redirect_url: redirect, customer: { email, name, phonenumber: "+" + String(waId).replace(/\D/g, "") },
     customizations: { title: clip(title, 40), description: clip(description, 100) }, meta: { source: "alejo-whatsapp" } };
 }
+// ---- the guest's own stay: the three buttons, and the words that mean the same (the Telegram bot's menu)
+const MENU_BUTTONS = [["wa_mybooking", "My booking"], ["wa_checkin", "Check in"], ["wa_checkout", "Check out"]];
+function menuIntent(text, button) {                   // "mybooking" | "checkin" | "checkout" | "hello" | null. Exact words only, so a question is never mistaken for it
+  const id = { wa_mybooking: "mybooking", wa_checkin: "checkin", wa_checkout: "checkout" }[button];
+  if (id) return id;
+  const t = String(text || "").toLowerCase().replace(/[^\p{L}\p{N}\s']/gu, " ").replace(/\s+/g, " ").trim();
+  if (/^(my )?(booking|bookings|reservation|reservations)( id| ids| reference| ref| number| details)?$/.test(t) || /^(what is|what's|whats|show|send|tell me|give me|i want|i need|check) (me )?(my )?(booking|reservation) ?(id|reference|ref|number|details|status)?( please)?$/.test(t)
+      || /^(my )?(booking|reservation) (id|reference|ref|number)( please)?$/.test(t)) return "mybooking";
+  if (/^(check ?in( now| please)?|check me in( please)?|i want to check in|i have arrived|i('ve| have) arrived|i am here|i'm here)$/.test(t)) return "checkin";
+  if (/^(check ?out( now| please)?|check me out( please)?|i want to check out|i am leaving|i'm leaving)$/.test(t)) return "checkout";
+  if (/^(menu|help|start|options|show menu|hello menu|hi|hello|hey|hiya|hi there|hello there|good (morning|afternoon|evening))( please)?$/.test(t)) return "hello";
+  return null;
+}
+const firstName = (name) => String(name || "").trim().split(/\s+/)[0] || "";
+function roomsLine(rooms, labels) {                   // "2 × Studio Apartment (rooms 12, 14)": what is booked, with the room numbers once staff have given them
+  const byType = new Map();
+  for (const r of rooms || []) { const e = byType.get(r.room_type) || { n: 0, numbers: [] }; e.n++; if (r.room_number) e.numbers.push(String(r.room_number)); byType.set(r.room_type, e); }
+  return [...byType].map(([type, e]) => `${e.n > 1 ? e.n + " × " : ""}${label(labels, type)}${e.numbers.length ? (e.numbers.length > 1 ? " (rooms " : " (room ") + e.numbers.join(", ") + ")" : ""}`).join(", ");
+}
+const stayDates = (s) => `${dayLabel(s.check_in)} to ${dayLabel(s.check_out)} (${nightsBetween(s.check_in, s.check_out)} night${nightsBetween(s.check_in, s.check_out) === 1 ? "" : "s"})`;
+function myBookingText(stays, labels) {
+  if (!stays || !stays.length) return "I cannot see an upcoming booking for this WhatsApp number. To book a room, tell me your dates. If you booked with a different number, send your name and your dates and the front desk will find it.";
+  const blocks = stays.map((s) => [`Reference: ${(s.rooms || []).map((r) => r.ref).join(", ")}`, roomsLine(s.rooms, labels), stayDates(s), `Status: ${s.status === "checked_in" ? "Checked in" : "Booked"}`].join("\n"));
+  return `📋 Your booking${stays.length > 1 ? "s" : ""}:\n\n${blocks.join("\n\n")}${stays.some((s) => s.status === "booked") ? "\n\nWhen you arrive, tap Check in to get your private stay code." : ""}`;
+}
+function checkInText(res, labels, wifi) {             // res = what wa_stays answered to 'checkin'
+  const s = res && res.picked;
+  if (!s || res.reason === "none") return "I could not find a booking for this WhatsApp number yet. Tell me the dates you would like and I will check rooms for you. If you booked with a different number, send your name and your dates and the front desk will find it.";
+  if (res.reason === "too_early") return `Check-in opens on ${dayLabel(s.check_in)}. Tap Check in again then and I will send your stay code. If you need to arrive earlier, please message the front desk.`;
+  const rooms = (s.rooms || []).filter((r) => r.room_number);
+  const codes = s.codes || [];
+  const lines = [res.reason === "already_in" ? "You are already checked in." : "✅ You're checked in!"];
+  if (codes.length > 1) lines.push(...codes.map((c) => `${c.room_number ? "Room " + c.room_number : label(labels, c.room_type)}: ${c.code}`), "These are your private stay codes, one for each room.");
+  else {
+    lines.push(rooms.length ? `Room: ${rooms.map((r) => r.room_number).join(", ")}` : "Your room number will be confirmed by the front desk.");
+    if (codes[0]) lines.push(`Your private stay code: ${codes[0].code}`);
+  }
+  if (wifi && wifi.name && wifi.password) lines.push(`Wi-Fi: ${wifi.name} / ${wifi.password}`);
+  lines.push("Keep your code private. Show it at the front desk to confirm it is you, for example to collect a key or charge something to your room. Message me any time if you need anything.");
+  return lines.join("\n");
+}
+function checkOutText(res) {
+  const s = res && res.picked;
+  if (!s || res.reason === "none") return "I cannot find a stay in progress to check you out of. If you have already checked out, thank you for staying with us!";
+  if (res.reason === "not_checked_in") return "I cannot check you out because you have not checked in yet. Tap Check in when you arrive, or see the front desk.";
+  if (res.reason === "early") return `Your booking runs until ${dayLabel(s.check_out)}. I have asked the front desk to arrange your early check-out, and they will confirm with you here.`;
+  return `Thank you for staying with us, ${firstName(s.guest_name) || "dear guest"}! You're checked out. Please settle any outstanding charges at the front desk and drop off your key. Safe travels!`;
+}
 // ---- wa:end
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -468,6 +516,32 @@ async function handle(m: { numberId: string; from: string; name: string; id: str
   if (bookable && m.button === "wa_change") { await dropDraft(); await say("No problem. Which dates and which room would you like?", null); return; }
   if (bookable && (m.button === "wa_confirm" || (complete(draft) && draft.name && confirmsTyped(m.text)))) { await confirmAndPay(draft); return; }
   if (bookable && draft && cancelsTyped(m.text)) { await dropDraft(); await say("Okay, I have cancelled that. Is there anything else I can help with?", null); return; }
+
+  // the guest's own stay: the three buttons, or the same words typed. Found by this WhatsApp number (WhatsApp has proved it), no AI involved.
+  const intent = menuIntent(m.text, m.button);
+  if (intent === "hello") {
+    const body = `Hello! I am the assistant for ${hotelName}. Ask me anything about the hotel, tell me your dates and I will check rooms${bookable ? " and book one for you" : ""}, or tap a button below.`;
+    await graph(m.numberId, buttonsMessage(m.from, body, MENU_BUTTONS));
+    await log(body, "answered");
+    return;
+  }
+  if (intent) {
+    const { data: res, error: stayErr } = await db.rpc("wa_stays", { p_hotel: hotel.id, p_wa_id: m.from, p_action: intent === "mybooking" ? "list" : intent });
+    if (stayErr) throw new Error("wa_stays: " + stayErr.message);
+    const text = intent === "mybooking" ? myBookingText(res?.stays, labels)
+      : intent === "checkin" ? checkInText(res, labels, { name: settings.WIFI_NAME, password: settings.WIFI_PASSWORD }) : checkOutText(res);
+    if (intent === "checkout" && res?.reason === "early") {        // leaving early changes the bill: the front desk does it
+      const s = res.picked, who = clip(s.guest_name, 60) || m.name || "A guest";
+      const { data: already } = await db.from("escalations").select("id").eq("hotel_id", hotel.id).eq("status", "open").eq("caller_phone", phoneOf(m.from)).like("question", "WhatsApp: early check-out%").limit(1);
+      if (!already || !already.length) {
+        const q = `WhatsApp: early check-out. ${who} (${roomsLine(s.rooms, labels)}) wants to check out before ${dayLabel(s.check_out)}`;
+        await db.from("escalations").insert({ hotel_id: hotel.id, question: q, kind: "request", category: "booking", caller_name: who, caller_phone: phoneOf(m.from) });
+        await tellStaff(hotel, `🧳 ${q}. Please arrange it and tell them on WhatsApp (${phoneOf(m.from)}).`);
+      }
+    }
+    await say(text, "answered");
+    return;
+  }
 
   // the room and dates are settled and the guest has been asked for a name: a bare name is the answer
   if (bookable && draft && complete(draft) && !draft.name && !m.button) {
