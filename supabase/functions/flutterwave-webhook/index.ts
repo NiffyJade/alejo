@@ -94,7 +94,7 @@ Deno.serve(async (req) => {
       p_currency: charge.currency, p_status: charge.status, p_name: charge.name || null, p_phone: charge.phone || null });
     if (error) throw new Error("flw_receive: " + error.message);
     if (!data?.ok) return reply(401);
-    if (data.alert) await tellStaff(data.hotel_id, (data.state === "recorded" ? "✅ " : "⚠️ ") + data.alert);
+    if (data.alert) await tellStaff(data.hotel_id, (data.state === "recorded" && !(data.over > 0) ? "✅ " : "⚠️ ") + data.alert);
     if (data.state === "waiting") {
       const later = followUp(data.hotel_id, data.tx_id);
       if (globalThis.EdgeRuntime?.waitUntil) globalThis.EdgeRuntime.waitUntil(later);   // answer Flutterwave now, check again later

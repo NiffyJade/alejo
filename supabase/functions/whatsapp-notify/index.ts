@@ -23,6 +23,9 @@ const firstName = (name) => clean(String(name || "").trim().split(/\s+/)[0], 30)
 
 // The templates as submitted to Meta. execution/test_whatsapp_notify.js checks these against execution/whatsapp_templates.json.
 const TEMPLATES = {
+  welcome: { name: "walkin_welcome", language: "en",
+    body: "Hello {{1}}, welcome to {{2}}. We are glad to have you with us.\n\nYour stay: {{3}}\nCheck-out: {{4}}\n\nIf you need anything during your stay, such as food, directions or a late check-out, just reply here and we will help. Tap Check out below when you are ready to leave.",
+    buttons: [{ text: "My booking", payload: "wa_mybooking" }, { text: "Check out", payload: "wa_checkout" }] },
   confirmed: { name: "booking_confirmed", language: "en",
     body: "Hello {{1}}, your booking at {{2}} is confirmed.\n\n{{3}}\n{{4}}\nReference: {{5}}\n\nWe look forward to welcoming you. Tap the button below to chat with us here for directions, check-in or anything else.",
     buttons: [{ text: "My booking", payload: "wa_mybooking" }] },
@@ -54,6 +57,7 @@ function plan(row) {
   if (!t) return { skip: "unknown kind" };
   if (!stay.check_in || !statuses.length) return { skip: "the stay is gone" };
   const has = (s) => statuses.includes(s);
+  if (row.kind === "welcome" && !(has("booked") || has("checked_in"))) return { skip: "no longer staying" };
   if (row.kind === "confirmed" && !has("booked")) return { skip: "no longer booked" };
   if (row.kind === "reminder" && (!has("booked") || has("checked_in"))) return { skip: "no longer waiting to arrive" };
   if (row.kind === "checkout" && !has("checked_in")) return { skip: "not in the house" };
@@ -62,6 +66,7 @@ function plan(row) {
   const labels = labelsOf(row.room_map), nights = nightsBetween(stay.check_in, stay.check_out);
   const params = {
     confirmed: [who, hotel, clean(roomsLine(stay.rooms, labels), 120) || "Room", `${dayLabel(stay.check_in)} to ${dayLabel(stay.check_out)} (${nights} night${nights === 1 ? "" : "s"})`, clean((stay.rooms || []).map((r) => r.ref).join(", "), 60) || "-"],
+    welcome: [who, hotel, `${clean(roomsLine(stay.rooms, labels), 90) || "Room"}, ${dayLabel(stay.check_in)} to ${dayLabel(stay.check_out)} (${nights} night${nights === 1 ? "" : "s"})`, `${dayLabel(stay.check_out)} by ${clean(row.checkout_time, 30) || "midday"}`],
     reminder: [who, hotel, dayLabel(stay.check_in), clean(row.checkin_time, 30) || "the afternoon"],
     checkout: [who, hotel, clean(row.checkout_time, 30) || "midday"],
     thanks: [who, hotel],

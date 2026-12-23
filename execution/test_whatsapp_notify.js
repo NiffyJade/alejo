@@ -49,6 +49,18 @@ test('reminder, checkout and thank-you', () => {
     ['wa_rate_5:b1b1b1b1-0000-4000-8000-000000000001', 'wa_rate_3:b1b1b1b1-0000-4000-8000-000000000001', 'wa_rate_1:b1b1b1b1-0000-4000-8000-000000000001']);
   assert.ok(t.buttons.join() === 'Great,Okay,Not good');
 });
+test('welcome for a walk-in: room, stay and check-out in one clean message', () => {
+  const w = F.plan(row('welcome', { stay: stay({ statuses: ['checked_in'], check_in: '2026-12-23', check_out: '2026-12-25', rooms: [{ room_type: 'Studio', room_number: '12', ref: 'AAAA1111' }] }) }));
+  assert.strictEqual(w.template.name, 'walkin_welcome');
+  assert.deepStrictEqual(w.template.components[0].parameters.map((x) => x.text),
+    ['Ada', 'Dee Rocket Hotel', 'Studio Apartment (room 12), Wed 23 Dec to Fri 25 Dec (2 nights)', 'Fri 25 Dec by 12:00 PM']);
+  assert.ok(w.text.startsWith('Hello Ada, welcome to Dee Rocket Hotel.') && w.text.includes('Your stay: Studio Apartment (room 12)') && w.text.includes('Check-out: Fri 25 Dec by 12:00 PM'), w.text);
+  assert.deepStrictEqual(w.template.components.filter((x) => x.type === 'button').map((x) => x.parameters[0].payload), ['wa_mybooking', 'wa_checkout']);
+  assert.deepStrictEqual(w.buttons, ['My booking', 'Check out']);
+  const noRoom = F.plan(row('welcome', { checkout_time: null, stay: stay({ statuses: ['booked'], rooms: [{ room_type: 'Deluxe', room_number: null, ref: 'X' }] }) }));
+  assert.ok(noRoom.template.components[0].parameters[2].text.startsWith('Deluxe, ') && noRoom.template.components[0].parameters[3].text.endsWith('by midday'), JSON.stringify(noRoom.template.components[0].parameters));
+  assert.ok(F.plan(row('welcome', { stay: stay({ statuses: ['checked_out'] }) })).skip && F.plan(row('welcome', { stay: stay({ statuses: ['cancelled'] }) })).skip, 'gone: dropped');
+});
 test('a line is dropped when the stay has moved on', () => {
   assert.ok(F.plan(row('confirmed', { stay: stay({ statuses: ['checked_in'] }) })).skip);
   assert.ok(F.plan(row('reminder', { stay: stay({ statuses: ['booked', 'checked_in'] }) })).skip);

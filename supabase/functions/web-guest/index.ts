@@ -202,7 +202,7 @@ function dayIn(message, today) {                      // "tonight", "tomorrow", 
 // "from now till tomorrow", "today until friday": a stay that starts today. A visitor who says "now" means today, and the end is the one day named after it.
 function spanFromNow(message, today) {
   const t = String(message || "").toLowerCase().replace(/[,.!?]/g, " ");
-  const m = /\b(?:right now|now|today|tonight)\s*(?:-|\u2013|to|till|until|through)\s+(.+)$/.exec(t);
+  const m = /\b(?:right now|now|today|tonight)\s*(?:-|\u2013|to|till|until|through)\s*(.+)$/.exec(t);
   const end = m ? dayIn(m[1], today) : null;
   return end && end > today && nightsBetween(today, end) <= 30 ? [today, end] : null;
 }

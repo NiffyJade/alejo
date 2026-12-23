@@ -1,5 +1,5 @@
--- Test for sql/048_flutterwave_webhook.sql. Dry run with the migration (nothing is applied):
---   python -I -X utf8 execution/dry_run_sql.py sql/048_flutterwave_webhook.sql execution/test_flutterwave.sql
+-- Test for sql/048_flutterwave_webhook.sql and sql/078_flw_overpaid_alert.sql. Dry run with the migrations (nothing is applied):
+--   python -I -X utf8 execution/dry_run_sql.py sql/048_flutterwave_webhook.sql sql/078_flw_overpaid_alert.sql execution/test_flutterwave.sql
 -- Rolled back at the end: a PASS looks like  ERROR: P0001: ALL OK.
 do $$
 declare
@@ -72,6 +72,23 @@ begin
   r := website_book(h, 'flwtest-five', 'Efe Udo', '08030000005', null, t + 10, t + 12, '[{"id":"1","qty":"1"}]', 'flutterwave');
   r := flw_receive(hh, '505', 'flwtest-five', 1000, 'NGN', 'successful');
   assert r ->> 'alert' like '%Still to pay%60,500%', 'balance: ' || r::text;
+
+  -- 6) paid twice (two different Flutterwave payments for one stay): the second says OVERPAID and leaves an Inbox item to refund it
+  r := website_book(h, 'flwtest-six', 'Gina Okoro', '08030000006', null, t + 14, t + 15, '[{"id":"1","qty":"1"}]', 'flutterwave');
+  r := flw_receive(hh, '601', 'flwtest-six', 30750, 'NGN', 'successful', 'Gina Okoro', '08030000006');
+  assert r ->> 'alert' like '%Paid in full.' and (r ->> 'over')::numeric = 0, 'the first payment is simply paid in full: ' || r::text;
+  r := flw_receive(hh, '602', 'flwtest-six', 30750, 'NGN', 'successful', 'Gina Okoro', '08030000006');
+  assert (r ->> 'over')::numeric = 30750 and r ->> 'alert' like '%OVERPAID by%30,750%Refund%' and r ->> 'alert' not like '%Paid in full%', 'overpaid: ' || r::text;
+  select count(*) into n from escalations where hotel_id = h and question like 'OVERPAID:%flwtest-six%';
+  assert n = 1, 'one refund item';
+  r := flw_receive(hh, '602', 'flwtest-six', 30750, 'NGN', 'successful', 'Gina Okoro', '08030000006');
+  assert (r ->> 'duplicate')::boolean, 'a repeat of the second payment changes nothing';
+  select count(*) into n from escalations where hotel_id = h and question like 'OVERPAID:%flwtest-six%';
+  assert n = 1, 'still one refund item';
+  -- ... and paying a little too much is flagged too
+  r := website_book(h, 'flwtest-seven', 'Hope Eke', '08030000007', null, t + 16, t + 17, '[{"id":"1","qty":"1"}]', 'flutterwave');
+  r := flw_receive(hh, '701', 'flwtest-seven', 35750, 'NGN', 'successful');
+  assert (r ->> 'over')::numeric = 5000 and r ->> 'alert' like '%OVERPAID by%5,000%', 'five thousand too much: ' || r::text;
 
   raise exception 'ALL OK';
 end $$;

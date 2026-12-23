@@ -1,12 +1,46 @@
 [
   {
+    "name": "walkin_welcome",
+    "kind": "welcome",
+    "category": "UTILITY",
+    "language": "en",
+    "body": "Hello {{1}}, welcome to {{2}}. We are glad to have you with us.\n\nYour stay: {{3}}\nCheck-out: {{4}}\n\nIf you need anything during your stay, such as food, directions or a late check-out, just reply here and we will help. Tap Check out below when you are ready to leave.",
+    "examples": [
+      "Ada",
+      "Dee Rocket Hotel",
+      "Studio Apartment (room 12), Wed 23 Dec to Fri 25 Dec (2 nights)",
+      "Fri 25 Dec by 12:00 PM"
+    ],
+    "buttons": [
+      {
+        "text": "My booking",
+        "payload": "wa_mybooking"
+      },
+      {
+        "text": "Check out",
+        "payload": "wa_checkout"
+      }
+    ]
+  },
+  {
     "name": "booking_confirmed",
     "kind": "confirmed",
     "category": "UTILITY",
     "language": "en",
     "body": "Hello {{1}}, your booking at {{2}} is confirmed.\n\n{{3}}\n{{4}}\nReference: {{5}}\n\nWe look forward to welcoming you. Tap the button below to chat with us here for directions, check-in or anything else.",
-    "examples": ["Ada", "Dee Rocket Hotel", "Studio Apartment", "Thu 24 Dec to Sat 26 Dec (2 nights)", "0F79E031"],
-    "buttons": [{ "text": "My booking", "payload": "wa_mybooking" }]
+    "examples": [
+      "Ada",
+      "Dee Rocket Hotel",
+      "Studio Apartment",
+      "Thu 24 Dec to Sat 26 Dec (2 nights)",
+      "0F79E031"
+    ],
+    "buttons": [
+      {
+        "text": "My booking",
+        "payload": "wa_mybooking"
+      }
+    ]
   },
   {
     "name": "stay_reminder",
@@ -14,8 +48,18 @@
     "category": "UTILITY",
     "language": "en",
     "body": "Hello {{1}}, your stay at {{2}} starts tomorrow, {{3}}.\n\nCheck-in is from {{4}}. Please bring a valid photo ID.\n\nTap Check in when you arrive to get your private stay code. Reply here if you need directions, an airport pickup or anything else.",
-    "examples": ["Ada", "Dee Rocket Hotel", "Thu 24 Dec", "2:00 PM"],
-    "buttons": [{ "text": "Check in", "payload": "wa_checkin" }]
+    "examples": [
+      "Ada",
+      "Dee Rocket Hotel",
+      "Thu 24 Dec",
+      "2:00 PM"
+    ],
+    "buttons": [
+      {
+        "text": "Check in",
+        "payload": "wa_checkin"
+      }
+    ]
   },
   {
     "name": "checkout_reminder",
@@ -23,8 +67,17 @@
     "category": "UTILITY",
     "language": "en",
     "body": "Hello {{1}}, your checkout from {{2}} is today. Check-out is by {{3}}.\n\nTap Check out when you are ready. If you need late checkout, luggage storage or a ride to the airport, just reply here.",
-    "examples": ["Ada", "Dee Rocket Hotel", "12:00 PM"],
-    "buttons": [{ "text": "Check out", "payload": "wa_checkout" }]
+    "examples": [
+      "Ada",
+      "Dee Rocket Hotel",
+      "12:00 PM"
+    ],
+    "buttons": [
+      {
+        "text": "Check out",
+        "payload": "wa_checkout"
+      }
+    ]
   },
   {
     "name": "thank_you_rating",
@@ -32,7 +85,23 @@
     "category": "UTILITY",
     "language": "en",
     "body": "Thank you for staying with us, {{1}}. We hope you had a wonderful time at {{2}}.\n\nHow was your stay? Tap one of the buttons below. It takes a second and helps us look after our guests better.",
-    "examples": ["Ada", "Dee Rocket Hotel"],
-    "buttons": [{ "text": "Great", "payload": "wa_rate_5" }, { "text": "Okay", "payload": "wa_rate_3" }, { "text": "Not good", "payload": "wa_rate_1" }]
+    "examples": [
+      "Ada",
+      "Dee Rocket Hotel"
+    ],
+    "buttons": [
+      {
+        "text": "Great",
+        "payload": "wa_rate_5"
+      },
+      {
+        "text": "Okay",
+        "payload": "wa_rate_3"
+      },
+      {
+        "text": "Not good",
+        "payload": "wa_rate_1"
+      }
+    ]
   }
 ]

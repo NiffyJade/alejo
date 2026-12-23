@@ -138,7 +138,7 @@ test('"from now till tomorrow" is today to tomorrow, not tomorrow for a night', 
   assert.deepStrictEqual(s('i want to book studio room from now till tomorrow'), ['2026-12-22', '2026-12-23']);
   assert.deepStrictEqual(s('Room from today until friday'), ['2026-12-22', '2026-12-25']);
   assert.deepStrictEqual(s('tonight to the 25th please'), ['2026-12-22', '2026-12-25']);
-  assert.deepStrictEqual(s('now - tomorrow'), ['2026-12-22', '2026-12-23']);
+  assert.deepStrictEqual(s('now - tomorrow'), ['2026-12-22', '2026-12-23']); assert.deepStrictEqual(s('studio now-tomorrow'), ['2026-12-22', '2026-12-23']);
   for (const m of ['book tomorrow', 'now', 'a room now please', 'today', 'from now till yesterday', 'now till the 22nd', 'now to nothing', '', null]) assert.strictEqual(s(m), null, String(m));
   const model = { check_in: '2026-12-23', check_out: '2026-12-24', can_answer: true, kind: 'question' };
   const fixed = F.fixStay(model, 'i want to book studio room from now till tomorrow', today);
