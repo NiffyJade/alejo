@@ -101,7 +101,7 @@
   };
   const fetchRows = async () => {
     const soft = (p) => p.catch(() => []);                          // the services tables arrive with sql/025: until then the dashboard simply shows none
-    const [guests, bookings, escalations, messages, rooms, kb, settings, payments, blocks, services, svcBookings, svcPays, names] = await Promise.all([
+    const [guests, bookings, escalations, messages, rooms, kb, settings, payments, blocks, services, svcBookings, svcPays, names, waMsgs] = await Promise.all([
       rest(hq('guests?select=id,name,phone,telegram_chat_id&limit=1000')),
       rest(hq('bookings?select=*&order=check_in.desc&limit=1000')),
       rest(hq('escalations?select=*&order=created_at.desc&limit=500')),
@@ -115,8 +115,9 @@
       soft(rest(hq('service_bookings?select=*&order=starts_on.desc&limit=1000'))),
       soft(rest(hq('service_payments?select=id,booking_id,amount,method,note,recorded_by,created_at&order=created_at.asc&limit=5000'))),
       rest('rpc/staff_names', { method: 'POST', body: JSON.stringify({ p_hotel: HOTEL.id }) }).catch(() => ({})),   // people are shown by name, not email (sql/047)
+      soft(rest(hq('whatsapp_messages?select=wa_id,direction,body,at,name,by&order=at.desc&limit=2000'))),   // the WhatsApp chats (sql/073): until it is run, none
     ]);
-    return { guests, bookings, escalations, messages, rooms, kb, settings, payments, blocks, services, svcBookings, svcPays, names };
+    return { guests, bookings, escalations, messages, rooms, kb, settings, payments, blocks, services, svcBookings, svcPays, names, waMsgs };
   };
 
     /* ---------- the hotel's own time ---------- */
@@ -202,26 +203,53 @@
     // The same person asking twice (same number, same way) is one conversation and one call-back, not two rows.
     const loose = new Map();
     rows.escalations.filter((e) => !e.guest_id).forEach((e) => {
-      const web = /^Website chat: /.test(e.question || ''), digits = String(e.caller_phone || '').replace(/\D/g, '').replace(/^234/, '0');   // 0803... and +234 803... are one number   // the website chat saves "Website chat: " in front of the question (web-guest)
-      const key = (web ? 'w' : 'p') + ':' + (digits || e.id) + ':' + (e.status === 'open' ? 'open' : 'done');
-      if (!loose.has(key)) loose.set(key, { web, list: [] });
+      // the website chat saves "Website chat: " in front of the question (web-guest), WhatsApp saves "WhatsApp: " (whatsapp-webhook); anything else is a phone call
+      const via = /^Website chat: /.test(e.question || '') ? 'Website' : /^WhatsApp: /.test(e.question || '') ? 'WhatsApp' : 'Phone', web = via !== 'Phone', digits = String(e.caller_phone || '').replace(/\D/g, '').replace(/^234/, '0');   // 0803... and +234 803... are one number
+      const key = via + ':' + (digits || e.id) + ':' + (e.status === 'open' ? 'open' : 'done');
+      if (!loose.has(key)) loose.set(key, { web, via, digits, list: [] });
       loose.get(key).list.push(e);
     });
     const rankE = { emergency: 3, complaint: 2, request: 1, question: 0 };
-    loose.forEach(({ web, list }) => {
+    // WhatsApp: one conversation per guest number with the whole chat (guest, AI, staff), not one row per question; the guest's open
+    // questions are its "needs you". A number with escalations but no saved chat (older than 30 days) falls back to the rows below.
+    const waDigits = (v) => String(v || '').replace(/\D/g, '').replace(/^234/, '0');
+    const waChats = new Map(), waEsc = new Map();
+    (rows.waMsgs || []).forEach((m) => { const k = waDigits(m.wa_id); if (!waChats.has(k)) waChats.set(k, []); waChats.get(k).push(m); });
+    loose.forEach(({ via, digits, list }) => { if (via === 'WhatsApp' && waChats.has(digits)) { if (!waEsc.has(digits)) waEsc.set(digits, []); waEsc.get(digits).push(...list); } });
+    waChats.forEach((chat, digits) => {
+      chat.sort((x, y) => new Date(x.at) - new Date(y.at));
+      const esc = (waEsc.get(digits) || []).sort((x, y) => new Date(x.created_at) - new Date(y.created_at)), open = esc.filter((x) => x.status === 'open');
+      const lastIn = chat.filter((m) => m.direction === 'in').slice(-1)[0], lastMsg = chat[chat.length - 1], waId = (lastIn || lastMsg).wa_id, phone = '+' + waId;
+      const who = (lastIn && lastIn.name) || [...esc].reverse().map((x) => x.caller_name).find(Boolean) || '';
+      const top = open.slice().sort((x, y) => (rankE[y.kind] || 0) - (rankE[x.kind] || 0))[0];
+      const items = chat.map((m) => ({ at: m.at, r: m.direction === 'in' ? 'guest' : m.by ? 'staff' : 'ai', by: m.by || '', x: m.body }));
+      esc.forEach((x) => { items.push({ at: x.created_at, r: 'note', x: 'Passed to the front desk as a ' + (x.category ? x.category + ' ' : '') + (x.kind || 'question') + '. Alert sent to the staff group.' }); if (x.status !== 'open' && x.answered_at) items.push({ at: x.answered_at, r: 'note', x: 'Resolved by staff.' }); });
+      items.sort((x, y) => new Date(x.at) - new Date(y.at));
+      const lastAt = lastMsg.at, firstOpen = open[0];
+      conversations.push({ id: 'wa-' + digits, wa: waId, callback: true, guest: who || phone, ch: 'WhatsApp', phone, ago: ago(open.length ? firstOpen.created_at : lastAt),
+        waOpen: !!lastIn && Date.now() - new Date(lastIn.at).getTime() < 24 * 3600 * 1000,   // WhatsApp lets us reply freely for 24 hours after the guest's last message
+        waitMins: open.length ? Math.max(0, Math.round((Date.now() - new Date(firstOpen.created_at).getTime()) / 60000)) : null,
+        kind: top ? (top.kind || 'question') : 'question', category: top ? top.category || null : null, owner: (open.find((x) => x.assigned_to) || {}).assigned_to || null,
+        unread: open.length > 0, status: open.length ? 'needs' : 'ai', resolvedIn: null,
+        topic: 'WhatsApp: ' + String((lastIn || lastMsg).body || '').slice(0, 70), lang: '', suggest: '',
+        why: open.length ? 'Reply to them here on WhatsApp, or call ' + phone + '. Replying resolves it.' : '', escId: null, escIds: open.map((x) => x.id),
+        msgs: items.map((x) => ({ r: x.r, t: stamp(x.at), x: x.x, by: x.by })), last: lastAt });
+    });
+    loose.forEach(({ web, via, digits, list }) => {
+      if (via === 'WhatsApp' && waChats.has(digits)) return;                                      // shown above
       list.sort((x, y) => new Date(x.created_at) - new Date(y.created_at));
       const first = list[0], newest = list[list.length - 1], isOpen = first.status === 'open', many = list.length > 1;
       const top = list.slice().sort((x, y) => (rankE[y.kind] || 0) - (rankE[x.kind] || 0))[0], lastDone = list.filter((x) => x.answered_at).slice(-1)[0];
       const at = isOpen ? first.created_at : ((lastDone || newest).answered_at || newest.created_at), who = [...list].reverse().map((x) => x.caller_name).find(Boolean), phone = [...list].reverse().map((x) => x.caller_phone).find(Boolean) || '';
-      const textOf = (x) => (web ? String(x.question || '').replace(/^Website chat: /, '') : x.question), kindOf = (x) => x.kind || 'question';
-      const msgs = [{ r: 'note', t: stamp(first.created_at), x: (web ? 'Website chat' : 'Phone call') + (phone ? ' from ' + phone : '') + '.' }];
+      const textOf = (x) => (web ? String(x.question || '').replace(/^(Website chat|WhatsApp): /, '') : x.question), kindOf = (x) => x.kind || 'question';
+      const msgs = [{ r: 'note', t: stamp(first.created_at), x: (via === 'Website' ? 'Website chat' : via === 'WhatsApp' ? 'WhatsApp message' : 'Phone call') + (phone ? ' from ' + phone : '') + '.' }];
       list.forEach((x) => { msgs.push({ r: 'guest', t: stamp(x.created_at), x: textOf(x) }, { r: 'note', t: stamp(x.created_at), x: 'Logged as a ' + (x.category ? x.category + ' ' : '') + kindOf(x) + '. Alert sent to the staff group.' }); });
       if (!isOpen) msgs.push({ r: 'note', t: stamp(at), x: 'Resolved by staff.' });
-      conversations.push({ id: 'esc-' + first.id, callback: true, guest: who || (web ? 'Website visitor' : 'Phone caller'), ch: web ? 'Website' : 'Phone', phone, ago: ago(isOpen ? first.created_at : at), waitMins: isOpen ? Math.max(0, Math.round((Date.now() - new Date(first.created_at).getTime()) / 60000)) : null,
+      conversations.push({ id: 'esc-' + first.id, callback: true, guest: who || (via === 'Website' ? 'Website visitor' : via === 'WhatsApp' ? 'WhatsApp guest' : 'Phone caller'), ch: via, phone, ago: ago(isOpen ? first.created_at : at), waitMins: isOpen ? Math.max(0, Math.round((Date.now() - new Date(first.created_at).getTime()) / 60000)) : null,
         kind: kindOf(top), category: top.category || null, owner: (list.find((x) => x.assigned_to) || {}).assigned_to || null, unread: isOpen, status: isOpen ? 'needs' : 'done',
         resolvedIn: !isOpen && lastDone ? Math.max(1, Math.round((new Date(lastDone.answered_at) - new Date(lastDone.created_at)) / 60000)) : null,
-        topic: (kindOf(top) !== 'question' ? (web ? 'Website chat: ' : 'Phone: ') : web ? 'Asked on the website chat: ' : 'Asked by phone: ') + textOf(top).slice(0, 70) + (many ? ' (and ' + (list.length - 1) + ' more)' : ''), lang: '', suggest: '',
-        why: isOpen ? 'Call them back' + (phone ? ' on ' + phone : '') + (web ? ' (they left it in the website chat)' : '') + ', then press Resolve.' + (many ? ' One call answers all ' + list.length + ' questions.' : '') : '', escId: null, escIds: isOpen ? list.map((x) => x.id) : [],
+        topic: (kindOf(top) !== 'question' ? (via === 'Website' ? 'Website chat: ' : via === 'WhatsApp' ? 'WhatsApp: ' : 'Phone: ') : via === 'Website' ? 'Asked on the website chat: ' : via === 'WhatsApp' ? 'Asked on WhatsApp: ' : 'Asked by phone: ') + textOf(top).slice(0, 70) + (many ? ' (and ' + (list.length - 1) + ' more)' : ''), lang: '', suggest: '',
+        why: isOpen ? (via === 'WhatsApp' ? 'Reply to them on WhatsApp' : 'Call them back') + (phone ? ' on ' + phone : '') + (via === 'Website' ? ' (they left it in the website chat)' : '') + ', then press Resolve.' + (many ? ' One call answers all ' + list.length + ' questions.' : '') : '', escId: null, escIds: isOpen ? list.map((x) => x.id) : [],
         msgs, last: isOpen ? newest.created_at : at });
     });
     bookings.filter((b) => !b.linked && !byG[b.guestId] && b.stage < 4).forEach((b) => conversations.push({ id: b.guestId, guest: b.guest, ch: 'Phone', ago: ago(b.created || new Date().toISOString()), unread: false, status: 'waiting',
@@ -448,6 +476,12 @@
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || 'Could not send the reply.');
     },
+    async waReply(waId, text) {                                       // a reply to a guest on WhatsApp (whatsapp-reply checks the sender is this hotel's staff and that WhatsApp's 24 hour window is open)
+      const t = await token();
+      const r = await fetch(SB + '/functions/v1/whatsapp-reply', { method: 'POST', headers: { apikey: ANON, authorization: 'Bearer ' + t, 'content-type': 'application/json' }, body: JSON.stringify({ hotel_id: HOTEL.id, wa_id: waId, text }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || 'Could not send the reply.');
+    },
     resolve: (ids) => rest(hq('escalations?id=in.(' + ids.join(',') + ')&status=eq.open'), { method: 'PATCH', headers: { prefer: 'return=minimal' }, body: JSON.stringify({ status: 'answered', staff_answer: '', answered_at: new Date().toISOString() }) }),
     saveFact: (key, value) => rest('hotel_settings?on_conflict=hotel_id,key', { method: 'POST', headers: { prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ hotel_id: HOTEL.id, key, value, updated_at: new Date().toISOString() }) }),
     deleteAnswer: (id) => rest(hq('knowledge_entries?id=eq.' + encodeURIComponent(id)), { method: 'DELETE', headers: { prefer: 'return=minimal' } }),
@@ -561,7 +595,7 @@
   Alejo.refresh = doRefresh;
   const scheduleRefresh = () => { clearTimeout(timer); timer = setTimeout(doRefresh, 400); };     // several changes at once become one refresh
 
-  const TABLES = ['messages', 'escalations', 'bookings', 'guests', 'knowledge_entries', 'hotel_settings', 'booking_payments', 'room_blocks'];
+  const TABLES = ['messages', 'whatsapp_messages', 'escalations', 'bookings', 'guests', 'knowledge_entries', 'hotel_settings', 'booking_payments', 'room_blocks'];
   const onChange = (table, p) => {
     if (table === 'escalations' && p.eventType === 'INSERT') emit('alejo:new', { text: 'A guest needs you: ' + String((p.new || {}).question || '').slice(0, 80) });
     if (table === 'bookings' && p.eventType === 'INSERT') emit('alejo:new', { text: 'New booking received.' });

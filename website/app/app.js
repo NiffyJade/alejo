@@ -292,8 +292,10 @@
     const drafts = {};                                              // what the staff member has typed, per conversation, so a refresh never eats it
     const sig = (c) => (c ? c.msgs.length + '|' + statusOf(c) + '|' + (c.escId || '') + '|' + c.msgs.map((m) => m.x.length).join(',') : '');
     const lastText = (c) => { const m = [...c.msgs].reverse().find((x) => x.r !== 'note'); return m ? m.x : ''; };
-    const tabsNow = () => [['needs', 'Needs you'], ['all', 'All'], ['phone', 'Phone']].concat(FD.conversations.some((c) => c.ch === 'Website') || tab === 'website' ? [['website', 'Website']] : []);   // Website appears once a visitor has left a message there
-    const is = (c, t) => t === 'all' || (t === 'needs' && statusOf(c) === 'needs') || (t === 'phone' && c.ch === 'Phone') || (t === 'website' && c.ch === 'Website');
+    // One more tab appears once a visitor has left a message on the website chat or on WhatsApp: named for the one that has messages, "Online" when both do
+    const onlineTab = () => { const on = ['Website', 'WhatsApp'].filter((k) => FD.conversations.some((c) => c.ch === k)); return on.length || tab === 'website' ? [['website', on.length === 2 ? 'Online' : on[0] || 'Website']] : []; };
+    const tabsNow = () => [['needs', 'Needs you'], ['all', 'All'], ['phone', 'Phone']].concat(onlineTab());
+    const is = (c, t) => t === 'all' || (t === 'needs' && statusOf(c) === 'needs') || (t === 'phone' && c.ch === 'Phone') || (t === 'website' && (c.ch === 'Website' || c.ch === 'WhatsApp'));
     const inTab = (c) => is(c, tab);
     const count = (t) => FD.conversations.filter((c) => is(c, t)).length;
 
@@ -343,7 +345,7 @@
         const text = ta.value.trim(); if (!text) { ta.focus(); return; }
         if (LIVE) {
           sendBtn.disabled = true; sendBtn.textContent = 'Sending…';
-          try { await window.Alejo.reply(c.escId, text, keep.checked && st === 'needs' && !c.fact); }
+          try { if (c.wa) await window.Alejo.waReply(c.wa, text); else await window.Alejo.reply(c.escId, text, keep.checked && st === 'needs' && !c.fact); }
           catch (e) { toast(e.message); sendBtn.disabled = false; sendBtn.textContent = 'Send reply'; return; }
           drafts[c.id] = undefined;
           await window.Alejo.refresh();                              // the saved reply comes back from the database, so no local copy is needed
@@ -356,8 +358,9 @@
         drafts[c.id] = undefined; save(); paint(); $('#live').textContent = `Reply sent to ${c.guest.split(' ')[0]}. ${needs().length} still need you.`;
       } }, 'Send reply');
       const composer = h('div', { class: 'composer' }, ta,
-        h('div', { class: 'row2' }, st === 'needs' && !c.fact && canTeach ? h('label', { class: 'check', for: 'keep' }, keep, LIVE ? 'Save as an answer for future guests' : 'Save my answer to Facts') : h('span', { class: 'sub', text: '' }), sendBtn));
-      if (LIVE && !c.escId) { ta.disabled = true; ta.value = ''; ta.placeholder = c.money ? 'Money to collect: record the payment on their booking, or press Resolve.' : c.phone && st === 'needs' ? (c.ch === 'Website' ? 'Website visitor: ' : 'Phone caller: ') + 'call ' + c.phone + ' back, then press Resolve.' : 'Nothing is waiting for a reply here.'; sendBtn.disabled = true; }
+        h('div', { class: 'row2' }, st === 'needs' && !c.fact && !c.wa && canTeach ? h('label', { class: 'check', for: 'keep' }, keep, LIVE ? 'Save as an answer for future guests' : 'Save my answer to Facts') : h('span', { class: 'sub', text: '' }), sendBtn));
+      if (LIVE && c.wa && !c.waOpen) { ta.disabled = true; ta.value = ''; ta.placeholder = 'WhatsApp only allows a reply within 24 hours of ' + c.guest.split(' ')[0] + "'s last message, and it has been longer. Call " + c.phone + ', or wait for them to write again.'; sendBtn.disabled = true; }
+      else if (LIVE && !c.escId && !c.wa) { ta.disabled = true; ta.value = ''; ta.placeholder = c.money ? 'Money to collect: record the payment on their booking, or press Resolve.' : c.phone && st === 'needs' ? (c.ch === 'WhatsApp' ? 'WhatsApp guest: reply to ' + c.phone + ' on WhatsApp' : (c.ch === 'Website' ? 'Website visitor: ' : 'Phone caller: ') + 'call ' + c.phone + ' back') + ', then press Resolve.' : 'Nothing is waiting for a reply here.'; sendBtn.disabled = true; }
       pane.replaceChildren(...[head, need, h('div', { class: 'thread', id: 'thread', tabindex: '0', 'aria-label': 'Conversation' }, bubbles), composer].filter(Boolean));
       const th = $('#thread'); th.scrollTop = th.scrollHeight;
     };
@@ -367,8 +370,8 @@
       if (!c) { det.replaceChildren(); return; }
       const b = FD.byGuest[c.guest];
       if (c.callback) {                                             // a caller or website visitor with no stay: the name, where they came from and the number to ring
-        det.replaceChildren(h('section', {}, h('h3', { text: 'Guest' }), h('dl', { class: 'kv' }, [h('dt', { text: 'Guest' }), h('dd', { text: c.guest, title: c.guest }), h('dt', { text: 'Channel' }), h('dd', { text: c.ch === 'Website' ? 'Website chat' : 'Phone' }),
-          ...(c.phone ? [h('dt', { text: 'Phone' }), h('dd', {}, h('a', { href: 'tel:' + c.phone.replace(/[^\d+]/g, ''), text: c.phone }))] : [])])));
+        det.replaceChildren(h('section', {}, h('h3', { text: 'Guest' }), h('dl', { class: 'kv' }, [h('dt', { text: 'Guest' }), h('dd', { text: c.guest, title: c.guest }), h('dt', { text: 'Channel' }), h('dd', { text: c.ch === 'Website' ? 'Website chat' : c.ch === 'WhatsApp' ? 'WhatsApp' : 'Phone' }),
+          ...(c.phone ? [h('dt', { text: 'Phone' }), h('dd', {}, h('a', c.ch === 'WhatsApp' ? { href: 'https://wa.me/' + c.phone.replace(/\D/g, ''), target: '_blank', rel: 'noopener', text: c.phone } : { href: 'tel:' + c.phone.replace(/[^\d+]/g, ''), text: c.phone }))] : [])])));
         return;
       }
       const kv = [['Guest', c.guest], ['Channel', c.ch], ['Language', c.lang], ['Room', `${b.type} ${b.room}`], ['Stay', `${FD.fmtDay(b.in)} to ${FD.fmtDay(b.out)}, ${b.nights} night${b.nights > 1 ? 's' : ''}`], ['Total', FD.naira(b.total)], ['Reference', b.ref]];

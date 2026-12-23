@@ -147,7 +147,9 @@ test('a price question is answered straight from the room prices', () => {
   assert.strictEqual(F.priceReply('How much is your studio room?', PRICES, {}), 'Studio Apartment is ₦30,750 a night. Tell me your dates and I will check which rooms are free.');
   assert.strictEqual(F.priceReply('how much is the studio and the delad deluxe', PRICES, {}), 'Studio Apartment is ₦30,750 a night. Delad Deluxe is ₦41,750 a night. Delad High Deluxe is ₦51,750 a night. Tell me your dates and I will check which rooms are free.');
   assert.strictEqual(F.priceReply('is the studio nice', PRICES, {}), null, 'no price asked');
-  assert.strictEqual(F.priceReply('how much is a room', PRICES, {}), null, 'no room named');
+  assert.strictEqual(F.priceReply('how much is a room', PRICES, {}), 'Here are our rooms:\n• Studio Apartment: ₦30,750 a night\n• Delad Deluxe: ₦41,750 a night\n• Delad High Deluxe: ₦51,750 a night\n• Charlet One: ₦120,000 a night\n• Delad Suite: ₦70,000 a night\nTell me your dates and I will check which rooms are free.', 'no room named: the list');
+  assert.strictEqual(F.priceReply('how much is the penthouse room', { Standard: 35000, Suite: 95000 }, {}), 'Here are our rooms:\n• Standard: ₦35,000 a night\n• Suite: ₦95000 a night'.replace('₦95000', '₦95,000') + '\nTell me your dates and I will check which rooms are free.', 'a room we do not have: what we do have');
+  assert.strictEqual(F.priceReply('how much is airport pickup', PRICES, {}), null, 'not a room: for staff');
   assert.strictEqual(F.priceReply('how much is the suite', { Suite: null }, {}), null, 'no price known');
 });
 test('asked about particular rooms on a date, the answer says whether each is free', () => {

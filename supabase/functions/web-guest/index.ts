@@ -217,7 +217,11 @@ function namedRooms(message, prices, labels) {        // the room types the visi
 function priceReply(message, prices, labels) {        // "How much is the studio room?" answered straight from the room prices
   if (!/\b(how much|prices?|rates?|costs?|charges?|per night|a night|nightly|naira)\b|₦/i.test(String(message || ""))) return null;
   const lines = namedRooms(message, prices, labels).filter((t) => prices[t] != null).map((t) => `${label(labels, t)} is ${money(prices[t])} a night`);
-  return lines.length ? lines.join(". ") + ". Tell me your dates and I will check which rooms are free." : null;
+  if (lines.length) return lines.join(". ") + ". Tell me your dates and I will check which rooms are free.";
+  // a room we do not have ("studio" at a hotel with none), or rooms in general: say what we do have rather than send a price question to staff
+  if (!/\b(rooms?|apartments?|suites?|studios?|bed ?rooms?|per night|a night|nightly)\b/i.test(String(message || ""))) return null;
+  const all = Object.keys(prices || {}).filter((t) => prices[t] != null);
+  return all.length ? "Here are our rooms:\n" + all.map((t) => `• ${label(labels, t)}: ${money(prices[t])} a night`).join("\n") + "\nTell me your dates and I will check which rooms are free." : null;
 }
 // ---- pure:end
 
